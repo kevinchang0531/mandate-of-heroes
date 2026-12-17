@@ -31,7 +31,7 @@ function start(heroId, diff) {
   paused = false; $('menu').classList.add('hidden');
   last = performance.now(); acc = 0;
   raf = requestAnimationFrame(loop);
-  window.__game = game; window.__renderer = renderer; // 方便除錯
+  window.__game = game; window.__renderer = renderer; window.__sfx = sfx; // 方便除錯
 }
 
 function resetRenderer() {

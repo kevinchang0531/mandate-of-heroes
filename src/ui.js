@@ -455,16 +455,37 @@ export class Hud {
   consume(events) {
     const g = this.game, me = g.player;
     const near = (x, z) => { const d = Math.hypot(x - me.x, z - me.z); return Math.max(0, 1 - d / 45); };
+    const pan = (x) => Math.max(-1, Math.min(1, (x - me.x) / 22));
+    const S = (name, x, z, el, opt, mul = 1) => this.sfx.play(name, near(x, z) * mul, el, pan(x), opt);
     for (const e of events) {
       switch (e.type) {
         case 'dmg':
           if (e.byPlayer || e.toPlayer) this.floatText(e.x, e.z, e.v, e.toPlayer ? 'me' : e.kind);
+          if (e.toPlayer && e.v > 25) this.sfx.play('hurt', 0.8);
+          if (Math.hypot(e.x - me.x, e.z - me.z) < 14) this.lastCombat = g.time;
           break;
         case 'heal': if (Math.hypot(e.x - me.x, e.z - me.z) < 4 && e.v > 20) this.floatText(e.x, e.z, '+' + e.v, 'heal'); break;
-        case 'attack': this.sfx.play(e.utype === 'tower' || e.utype === 'core' ? 'tower' : e.melee ? 'swing' : 'arrow', near(e.x, e.z) * (e.isPlayer ? 1 : 0.5)); break;
-        case 'cast': this.sfx.play('cast', near(e.x, e.z), e.el); break;
+        case 'attack': {
+          const mul = e.isPlayer ? 1 : 0.5;
+          S(e.utype === 'tower' || e.utype === 'core' ? 'tower' : e.melee ? 'swing' : 'arrow', e.x, e.z, null, {}, mul);
+          if (e.melee && e.utype === 'hero') S('clang', e.x, e.z, null, {}, mul * 0.8);
+          else if (e.melee) S('hit', e.x, e.z, null, {}, mul * 0.6);
+          break;
+        }
+        case 'cast':
+          if (e.i === 3) S('ult', e.x, e.z, e.el, { mine: e.isPlayer }, e.isPlayer ? 1.2 : 1);
+          else S('cast', e.x, e.z, e.el);
+          break;
+        case 'fx':
+          if (e.fx === 'burst') S('impact', e.x, e.z, e.el, { big: e.r >= 5 || e.shake, soft: e.soft });
+          else if (e.fx === 'lineHit') S('impact', e.x, e.z, e.el, { big: true });
+          else if (e.fx === 'bolt') S('zap', e.x2, e.z2, e.el);
+          else if (e.fx === 'blink') S('blink', e.x, e.z, e.el);
+          else if (e.fx === 'stun') S('stun', e.x, e.z);
+          else if (e.fx === 'slash') S('slashHit', e.x, e.z, e.el);
+          break;
         case 'death':
-          if (e.utype === 'hero') this.sfx.play('death', near(e.x, e.z) + 0.2);
+          if (e.utype === 'hero') this.sfx.play('death', near(e.x, e.z) + 0.2, null, pan(e.x));
           else if (e.utype === 'melee' || e.utype === 'archer') this.sfx.play('creepDeath', near(e.x, e.z));
           break;
         case 'kill': {
@@ -478,7 +499,7 @@ export class Hud {
           const mine = e.team === me.team;
           const laneName = { top: '上路', mid: '中路', bot: '下路' }[e.lane];
           this.feed(`${mine ? '<span class="b">我方</span>' : '<span class="a">敵方</span>'}${laneName}${e.tier === 1 ? '外' : '內'}箭樓被摧毀`);
-          this.sfx.play('towerDown');
+          this.sfx.play('towerDown', 1, null, pan(e.x ?? me.x));
           if (!mine) this.toast(`摧毀敵方${laneName}箭樓！`, 1.8);
           break;
         }
@@ -491,6 +512,9 @@ export class Hud {
   // ── 每幀更新 ──
   update() {
     const g = this.game, p = g.player;
+    // 配樂強度：附近剛交戰、血量低、比賽後段都會更激昂
+    const fight = this.lastCombat !== undefined && g.time - this.lastCombat < 5 ? 0.85 : 0.25;
+    this.sfx.setIntensity(fight + Math.min(0.2, g.time / 1800) + (p.hp / p.maxHp < 0.3 && p.alive ? 0.15 : 0));
     $('s0').textContent = g.score[0]; $('s1').textContent = g.score[1];
     $('clock').textContent = fmtTime(g.time);
     $('hpFill').style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`;
