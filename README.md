@@ -34,3 +34,11 @@ python tools/devserver.py 5173
 ## 授權與素材
 
 程式、角色設計、技能、地圖都是原創。立繪與圖示由 AI 生成，音效由 WebAudio 即時合成。Three.js 依 MIT 授權從 CDN 載入。
+
+## 發布前
+
+改完程式、推上 GitHub 之前先執行一次，替每個檔案網址加上內容版本號，玩家重新整理就會拿到新版：
+
+```
+node tools/stamp.mjs
+```
