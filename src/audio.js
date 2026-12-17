@@ -153,8 +153,23 @@ export class Sfx {
       case 'deny': this.tone('square', 220, 180, 0.1, 0.05, 0, d); this.tone('square', 175, 150, 0.12, 0.04, 0.08, d); break;
       case 'win': { const dd = this.out(0, 0.7); this.gong(0, 0.2, dd, 110); [0, 2, 4, 5, 7, 10].forEach((k, i) => this.pluck(note(5 + k), 0.3 + i * 0.14, 0.24, dd, 8, 2.5)); [0, 0.5, 0.75, 1.0].forEach((t) => this.drum(t, 0.5, dd)); break; }
       case 'lose': { const dd = this.out(0, 0.7); this.gong(0, 0.18, dd, 82); [7, 5, 4, 2, 0].forEach((k, i) => this.pluck(note(k), 0.4 + i * 0.3, 0.2, dd, 4, 2.5)); break; }
+      case 'recallStart': { // 回城引導：玉磬一聲＋長長的上升嗡鳴（5 秒）
+        const dd = this.out(pan, 0.6); this.recallGain = dd;
+        this.partials(1175, [[1, 1], [2.4, 0.45], [3.9, 0.25]], 0.05 * v, 1.6, 0, dd);
+        this.tone('sine', 294, 588, 4.8, 0.035 * v, 0, dd, 0.6); this.tone('sine', 440, 880, 4.8, 0.02 * v, 0, dd, 0.8, 6);
+        this.noise(4.8, 0.05 * v, 'bandpass', 600, 3000, 0, 6, dd, 1.2);
+        [0, 1.2, 2.4, 3.6].forEach((t, i) => this.pluck(note(10 + i * 2), t, 0.06 * v, dd, 9, 1.2));
+        break;
+      }
+      case 'recallCancel': this.stopRecall(); this.tone('sine', 880, 330, 0.25, 0.08 * v, 0, d); this.noise(0.15, 0.08 * v, 'bandpass', 2000, 500, 0, 3, d); break;
+      case 'recallDone': { this.stopRecall(); const dd = this.out(pan, 0.7); this.tone('sine', 400, 2400, 0.25, 0.08 * v, 0, dd); this.partials(1568, [[1, 1], [2, 0.5], [2.76, 0.4], [5.4, 0.2]], 0.06 * v, 1.6, 0.2, dd); this.drum(0.2, 0.3 * v, dd, 1.1); break; }
       case 'click': this.tone('triangle', 900, 700, 0.04, 0.05, 0, d); this.pluck(note(12), 0.01, 0.05, d, 10, 0.4); break;
     }
+  }
+
+  stopRecall() {
+    const g = this.recallGain; if (!g) return; this.recallGain = null;
+    const t = this.ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.15);
   }
 
   // 施放：聚氣聲（短）

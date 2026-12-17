@@ -9,22 +9,22 @@
   <title>天命群雄 Mandate of Heroes</title>
   <meta name="description" content="原創神話奇幻三國 5v5 瀏覽器對戰：30 位三國人物、三條兵線、電腦與手機都能玩。" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css?v=080a0b02" />
+  <link rel="stylesheet" href="style.css?v=ebdde220" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "./src/audio.js": "./src/audio.js?v=7dab6688",
-        "./src/config.js": "./src/config.js?v=7d583a44",
+        "./src/audio.js": "./src/audio.js?v=f7053a6f",
+        "./src/config.js": "./src/config.js?v=cf7c7676",
         "./src/fxkit.js": "./src/fxkit.js?v=298ba31f",
-        "./src/game.js": "./src/game.js?v=eca3a7a7",
+        "./src/game.js": "./src/game.js?v=474c2612",
         "./src/heroes3d.js": "./src/heroes3d.js?v=93ea5b18",
         "./src/main.js": "./src/main.js?v=ac6dcfc4",
-        "./src/render.js": "./src/render.js?v=0c19014a",
+        "./src/render.js": "./src/render.js?v=5c37a32a",
         "./src/scenery.js": "./src/scenery.js?v=aaf08a59",
         "./src/skillfx.js": "./src/skillfx.js?v=0a21dfe7",
-        "./src/ui.js": "./src/ui.js?v=7bbd5881"
+        "./src/ui.js": "./src/ui.js?v=0f0e32fe"
       }
     }
   </script>
@@ -67,6 +67,7 @@
     </div>
     <div id="feed" class="feed"></div>
     <div id="toast" class="toast"></div>
+    <div id="recallBar" class="recall-bar hidden"><span>回城中</span><div class="track"><div class="fill"></div></div><b>5.0</b></div>
     <canvas id="minimap" width="220" height="220"></canvas>
 
     <div class="bottom">
@@ -81,7 +82,10 @@
       <div id="skills" class="skills"></div>
       <div class="side">
         <div id="items" class="items"></div>
-        <button id="goldBtn" class="gold">🪙 <b id="gold">0</b></button>
+        <div class="side-btns">
+          <button id="recallBtn" class="mini-btn" title="回城（B）：引導 5 秒後傳回泉水，移動、攻擊、施法或受傷會中斷">🏯<span class="key">B</span></button>
+          <button id="goldBtn" class="gold" title="商店（P）">🪙 <b id="gold">0</b><span class="key">P</span></button>
+        </div>
       </div>
     </div>
 
@@ -90,6 +94,8 @@
       <div id="stick" class="stick"><div class="knob"></div></div>
       <div id="tskills" class="tskills"></div>
       <button id="tAttack" class="tattack">攻</button>
+      <button id="tRecall" class="tmini">回城</button>
+      <button id="tShop" class="tmini">商店</button>
     </div>
 
     <div id="tooltip" class="tooltip hidden"></div>

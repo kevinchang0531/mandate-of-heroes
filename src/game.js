@@ -163,6 +163,7 @@ export class Game {
   // ── 傷害與擊殺 ────────────────────────────────────
   damage(src, tgt, amount, kind = 'phys') {
     if (!tgt.alive || amount <= 0) return 0;
+    if (tgt.recall && src && src.team !== tgt.team) this.cancelRecall(tgt);
     const inv = this.targetable(tgt);
     if (inv === 'invuln') return 0;
     if (STRUCT[tgt.type] && kind === 'skill') return 0;
@@ -273,7 +274,7 @@ export class Game {
   respawnHero(h) {
     const f = MAP.fountains[h.team];
     h.alive = true; h.x = f.x + rnd(-2, 2); h.z = f.z + rnd(-2, 2); h.hp = h.maxHp; h.mp = h.maxMp;
-    h.target = null; h.moveTo = null; h.ai.state = 'lane'; h.laneIdx = 0;
+    h.target = null; h.moveTo = null; h.recall = null; h.ai.state = 'lane'; h.laneIdx = 0;
     this.events.push({ type: 'respawn', unit: h.id, isPlayer: h.isPlayer });
   }
 
@@ -323,7 +324,33 @@ export class Game {
     return out;
   }
 
+  // ── 回城 ─────────────────────────────────────────
+  startRecall(h) {
+    if (!h.alive || h.recall || h.dash || h.leaping || h.st.stun > 0) return false;
+    if (this.inShop(h)) return false;
+    h.recall = { t: 0 };
+    h.moveTo = null; h.target = null; h.stick = null;
+    this.events.push({ type: 'recall', state: 'start', unit: h.id, x: h.x, z: h.z, team: h.team, isPlayer: h.isPlayer });
+    return true;
+  }
+  cancelRecall(h) {
+    if (!h.recall) return;
+    h.recall = null;
+    this.events.push({ type: 'recall', state: 'cancel', unit: h.id, x: h.x, z: h.z, team: h.team, isPlayer: h.isPlayer });
+  }
+  tickRecall(h, dt) {
+    if (h.st.stun > 0 || !h.alive) { this.cancelRecall(h); return; }
+    h.recall.t += dt;
+    if (h.recall.t >= GAME.recallTime) {
+      const f = MAP.fountains[h.team], fx = h.x, fz = h.z;
+      h.recall = null;
+      h.x = f.x + rnd(-2, 2); h.z = f.z + rnd(-2, 2);
+      this.events.push({ type: 'recall', state: 'done', unit: h.id, x: h.x, z: h.z, fromX: fx, fromZ: fz, team: h.team, isPlayer: h.isPlayer });
+    }
+  }
+
   tickUnit(u, dt) {
+    if (u.recall) this.tickRecall(u, dt);
     if (u.dash) return this.tickDash(u, dt);
     if (u.leaping) return this.tickLeap(u, dt);
     if (u.st.stun > 0) return;
@@ -336,6 +363,7 @@ export class Game {
   moveToward(u, p, dt, stopAt = 0) {
     const dx = p.x - u.x, dz = p.z - u.z, L = Math.hypot(dx, dz);
     if (L <= stopAt + 0.05) return true;
+    if (u.recall) this.cancelRecall(u);
     const s = this.speed(u) * dt;
     if (s <= 0) return false;
     const k = Math.min(1, s / L);
@@ -350,6 +378,7 @@ export class Game {
 
   tryAttack(u, t, dt) {
     if (!t || this.targetable(t, u) !== true) return false;
+    if (u.recall) this.cancelRecall(u);
     if (!this.inAttackRange(u, t)) { this.moveToward(u, t, dt, u.range * 0.85); return false; }
     u.face = Math.atan2(t.x - u.x, t.z - u.z);
     if (u.atkCd > 0) return true;
@@ -444,10 +473,12 @@ export class Game {
     else if (cmd.type === 'attack') { const t = this.units.find((u) => u.id === cmd.id); if (t && t.team !== p.team) { p.target = t; p.moveTo = null; } }
     else if (cmd.type === 'stick') { p.stick = (cmd.dx || cmd.dz) ? { dx: cmd.dx, dz: cmd.dz } : null; if (p.stick) { p.moveTo = null; p.target = null; } }
     else if (cmd.type === 'cast') return this.cast(p, cmd.i, cmd.x, cmd.z);
-    else if (cmd.type === 'stop') { p.moveTo = null; p.target = null; }
+    else if (cmd.type === 'stop') { p.moveTo = null; p.target = null; this.cancelRecall(p); }
+    else if (cmd.type === 'recall') return this.startRecall(p);
   }
 
   tickPlayer(p, dt) {
+    if (p.recall && !p.stick && !p.moveTo && !p.target) return; // 引導中站著不動、不自動攻擊
     if (p.stick) {
       const tgt = { x: p.x + p.stick.dx * 5, z: p.z + p.stick.dz * 5 };
       this.moveToward(p, tgt, dt);
@@ -475,6 +506,7 @@ export class Game {
 
   cast(h, i, tx, tz) {
     if (!h.alive || this.skillReady(h, i) !== true) return false;
+    if (h.recall) this.cancelRecall(h);
     const s = h.def.skills[i];
     const sc = this.skillScale(h);
     let dx = tx - h.x, dz = tz - h.z, L = Math.hypot(dx, dz);
@@ -755,6 +787,10 @@ export class Game {
         if (hpR > 0.95 && h.mp > h.maxMp * 0.7) { ai.state = 'lane'; this.botRejoin(h); }
         else { ai.goal = { x: fountain.x + rnd(-2, 2), z: fountain.z + rnd(-2, 2) }; return; }
       } else {
+        // 附近沒有敵方武將、離泉水又遠：直接回城
+        const threat = this.units.some((u) => u.type === 'hero' && u.alive && u.team !== h.team && d2(u, h) < 16 * 16);
+        if (h.recall) { if (!threat) { ai.goal = null; return; } }
+        else if (!threat && dist(h, fountain) > 40 && this.startRecall(h)) { ai.goal = null; return; }
         this.botEscape(h);
         ai.goal = fountain; return;
       }

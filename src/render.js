@@ -295,6 +295,44 @@ export class Renderer {
     this.addFx(sp, life, (f, k) => { sp.scale.setScalar(size * (0.6 + 0.8 * k)); sp.material.opacity = 1 - k; });
   }
 
+  // 回城：腳下旋轉法陣＋逐漸升起的光柱與光點；完成時原地與泉水各一道光柱
+  recallFx(e) {
+    const col = new THREE.Color('#8fd8ff'), gold = new THREE.Color('#ffe7a0');
+    if (e.state === 'start') {
+      const id = e.unit, T = GAME.recallTime;
+      const alive = () => { const u = this.unitById(id); return u && u.alive && u.recall ? u : null; };
+      const end = (f) => { f.t = f.life; };
+      this.decal(e.x, e.z, 5, col, circleTex, T + 0.3, (m, f) => {
+        const u = alive(); if (!u) return end(f);
+        const k = u.recall.t / T;
+        m.position.set(u.x, 0.2, u.z); m.rotation.z = f.t * (1.5 + k * 5);
+        m.scale.setScalar(5 - k * 1.6); m.material.opacity = Math.min(1, f.t / 0.3) * (0.7 + k * 0.3);
+      });
+      this.decal(e.x, e.z, 3.4, gold, ringTex, T + 0.3, (m, f) => {
+        const u = alive(); if (!u) return end(f);
+        m.position.set(u.x, 0.22, u.z); m.rotation.z = -f.t * 2; m.material.opacity = 0.5 + 0.4 * Math.sin(f.t * 8);
+      });
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 1, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      let acc = 0;
+      this.addFx(pil, T + 0.3, (f) => {
+        const u = alive(); if (!u) return end(f);
+        const k = u.recall.t / T, h = 1 + k * 9;
+        pil.scale.set(1, h, 1); pil.position.set(u.x, h / 2, u.z); pil.material.opacity = 0.12 + k * 0.3;
+        acc += 1 / 60; if (acc > 0.12) { acc = 0; this.particles(u.x, u.z, Math.random() < 0.5 ? col : gold, 2, 0.9, 0.9, 3 + k * 4, 0.35, -2, 0.3); }
+      });
+    } else if (e.state === 'done') {
+      for (const [x, z] of [[e.fromX, e.fromZ], [e.x, e.z]]) {
+        this.pillarFx(x, z, 1.8, col, 0.9, 16);
+        this.flashSprite(x, 2, z, 6, col, 0.45);
+        this.particles(x, z, gold, 22, 0.6, 1.1, 7, 0.5, -1);
+        this.ringFx(x, z, 3.5, col, 0.6);
+      }
+      this.flash(e.x, e.z, col, 50);
+    } else if (e.state === 'cancel') {
+      this.particles(e.x, e.z, col, 10, 1.2, 0.5, 2, 0.4, 6, 0.4);
+    }
+  }
+
   pillarFx(x, z, r, col, life = 0.6, h = 8) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.7, h, 24, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(x, h / 2, z);
@@ -342,6 +380,8 @@ export class Renderer {
           this.pillarFx(e.x, e.z, 4, c, 1.4, 24);
           this.shake = Math.max(this.shake, e.utype === 'core' ? 1.6 : 0.9);
         } else this.particles(e.x, e.z, '#d8c8b0', 6, 1, 0.6, 3, 0.5);
+      } else if (e.type === 'recall') {
+        this.recallFx(e);
       } else if (e.type === 'level') {
         const gold = new THREE.Color('#ffd35a');
         this.pillarFx(e.x, e.z, 1.6, gold, 1.1, 9);

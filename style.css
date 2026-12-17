@@ -196,3 +196,23 @@ body.touchmode #goldBtn { font-size: 17px; padding: 6px 10px; }
   .stick { width: 120px; height: 120px; bottom: 18px; }
   .tattack { width: 80px; height: 80px; bottom: 22px; }
 }
+
+/* ── 回城與商店快捷鍵 ── */
+.side-btns { display: flex; gap: 6px; align-items: stretch; }
+.mini-btn { position: relative; min-width: 44px; font-size: 20px; padding: 4px 8px; border-radius: 8px; background: linear-gradient(#3a2e22, #241c14); border: 1px solid #8a6a3a; color: #f4e2b8; cursor: pointer; }
+.mini-btn:hover { border-color: var(--gold); }
+.mini-btn.active { border-color: #7ad8ff; box-shadow: 0 0 10px #7ad8ff88 inset; }
+.mini-btn .key, #goldBtn .key { position: absolute; right: 2px; bottom: 0; font-size: 10px; color: #c9b48a; font-weight: 700; }
+#goldBtn { position: relative; }
+.recall-bar { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: rgba(12,10,8,.78); border: 1px solid #7ad8ff88; border-radius: 10px; color: #dff4ff; font-family: var(--serif); pointer-events: none; z-index: 12; }
+.recall-bar .track { width: 180px; height: 8px; background: #1a2430; border-radius: 4px; overflow: hidden; }
+.recall-bar .fill { height: 100%; width: 0; background: linear-gradient(90deg, #4aa8ff, #bff0ff); box-shadow: 0 0 8px #7ad8ff; }
+.recall-bar b { min-width: 30px; text-align: right; }
+.shop-item { position: relative; }
+.shop-item .hk { position: absolute; left: 4px; top: 3px; font-size: 10px; color: #c9b48a; background: rgba(0,0,0,.45); border-radius: 3px; padding: 0 3px; }
+.tmini { position: absolute; width: 56px; height: 56px; border-radius: 50%; font-family: var(--serif); font-size: 15px; color: #f4e2b8; background: radial-gradient(#3a4a5a, #1a2430); border: 2px solid #9ab8d0; touch-action: none; display: none; }
+.tmini.active { border-color: #7ad8ff; box-shadow: 0 0 14px #7ad8ff; }
+#tShop { background: radial-gradient(#6a5428, #2e2410); border-color: #e0b860; }
+body.touchmode .tmini { display: block; }
+body.touchmode .recall-bar { bottom: 46%; }
+.side-btns .gold { flex: 1; }

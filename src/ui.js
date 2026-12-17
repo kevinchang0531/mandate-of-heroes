@@ -211,12 +211,30 @@ export class Hud {
   buildShop() {
     const list = $('shopList'); list.innerHTML = '';
     this.shopBtns = [];
-    for (const it of ITEMS) {
+    for (const [n, it] of ITEMS.entries()) {
       const b = document.createElement('button'); b.className = 'shop-item';
-      b.innerHTML = `<span class="e">${it.icon}</span><span><b>${it.name}</b><small>${it.desc}</small></span><span class="c">${it.cost}</span>`;
-      b.onclick = () => { if (this.game.buy(this.game.player, it.id)) { this.sfx.play('buy'); this.refreshShop(); } else this.sfx.play('deny'); };
+      b.innerHTML = `${!this.touch && SHOP_KEYS[n] ? `<span class="hk">${SHOP_KEYS[n]}</span>` : ''}<span class="e">${it.icon}</span><span><b>${it.name}</b><small>${it.desc}</small></span><span class="c">${it.cost}</span>`;
+      b.onclick = () => this.buyIndex(n);
       list.appendChild(b); this.shopBtns.push([b, it]);
     }
+  }
+  buyIndex(n) {
+    const it = ITEMS[n]; if (!it) return;
+    const g = this.game, p = g.player;
+    if (g.buy(p, it.id)) { this.sfx.play('buy'); this.refreshShop(); }
+    else {
+      this.sfx.play('deny');
+      if (!g.inShop(p)) this.toast('回到泉水附近才能購買（按 B 回城）', 1.4);
+      else if (p.items.length >= 6) this.toast('裝備欄已滿，點裝備可賣出', 1.4);
+      else if (p.gold < it.cost) this.toast(`金錢不足（還差 ${Math.ceil(it.cost - p.gold)}）`, 1.2);
+    }
+  }
+  doRecall() {
+    const g = this.game, p = g.player;
+    if (p.recall) { g.order({ type: 'stop' }); return; }   // 再按一次取消
+    if (!p.alive) return;
+    if (g.inShop(p)) { this.toggle('shop', true); return; } // 已在泉水：直接開商店
+    if (!g.order({ type: 'recall' })) { this.sfx.play('deny'); this.toast('現在無法回城', 1); }
   }
   refreshShop() {
     const g = this.game, p = g.player, inShop = g.inShop(p);
@@ -254,6 +272,9 @@ export class Hud {
   bindPanels() {
     for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => this.toggle(b.dataset.close, false);
     $('goldBtn').onclick = () => this.toggle('shop');
+    $('recallBtn').onclick = () => { this.sfx.unlock(); this.doRecall(); };
+    $('tRecall').onclick = () => { this.sfx.unlock(); this.doRecall(); };
+    $('tShop').onclick = () => { this.sfx.unlock(); this.toggle('shop'); };
     $('boardBtn').onclick = () => this.toggle('board');
     $('menuBtn').onclick = () => this.cb.pause(true);
   }
@@ -296,7 +317,11 @@ export class Hud {
       if (this.cb.paused()) return;
       const i = KEYS.indexOf(k);
       if (i >= 0 && !e.repeat) { this.startAim(i); e.preventDefault(); return; }
-      if (k === 'P' || k === 'B') this.toggle('shop');
+      if (k === 'P') this.toggle('shop');
+      if (k === 'B' && !e.repeat) this.doRecall();
+      // 商店開著時：數字鍵 1~9、0、-、= 直接購買對應裝備
+      const hk = SHOP_KEYS.indexOf(e.key);
+      if (hk >= 0 && !$('shop').classList.contains('hidden')) { e.preventDefault(); this.buyIndex(hk); return; }
       if (k === 'S') this.game.order({ type: 'stop' });
       if (e.key === 'Tab') { e.preventDefault(); this.toggle('board', true); }
       if (e.key === ' ') { this.r.cameraFocus = null; }
@@ -424,6 +449,10 @@ export class Hud {
       b.style.left = (cx + Math.cos(t) * R - 32) + 'px';
       b.style.top = (cy - Math.sin(t) * R - 32) + 'px';
     });
+    // 回城、商店：技能弧上方、靠右（避開左下搖桿）
+    const top = cy - Math.sin(110 * Math.PI / 180) * R - 32 - 70;
+    $('tShop').style.left = (a.right - 56) + 'px'; $('tShop').style.top = top + 'px';
+    $('tRecall').style.left = (a.right - 120) + 'px'; $('tRecall').style.top = top + 'px';
   }
   autoAim(s) {
     const g = this.game, p = g.player;
@@ -505,6 +534,13 @@ export class Hud {
         }
         case 'level': if (e.isPlayer) { this.sfx.play('level'); if (e.level === GAME.ultLevel) this.toast('大招已解鎖！按 R 施放', 2); } break;
         case 'respawn': if (e.isPlayer) this.toast('重返戰場', 1.2); break;
+        case 'recall':
+          if (e.isPlayer) {
+            if (e.state === 'start') this.sfx.play('recallStart', 1);
+            if (e.state === 'cancel') { this.sfx.play('recallCancel', 1); this.toast('回城被打斷', 1); }
+            if (e.state === 'done') { this.sfx.play('recallDone', 1); this.toggle('shop', true); }
+          } else if (e.state === 'done' && Math.hypot(e.fromX - me.x, e.fromZ - me.z) < 30) S('recallDone', e.fromX, e.fromZ, null, {}, 0.6);
+          break;
       }
     }
   }
@@ -515,6 +551,10 @@ export class Hud {
     // 配樂強度：附近剛交戰、血量低、比賽後段都會更激昂
     const fight = this.lastCombat !== undefined && g.time - this.lastCombat < 5 ? 0.85 : 0.25;
     this.sfx.setIntensity(fight + Math.min(0.2, g.time / 1800) + (p.hp / p.maxHp < 0.3 && p.alive ? 0.15 : 0));
+    const rb = $('recallBar');
+    rb.classList.toggle('hidden', !p.recall);
+    if (p.recall) { const left = Math.max(0, GAME.recallTime - p.recall.t); rb.querySelector('.fill').style.width = (p.recall.t / GAME.recallTime * 100) + '%'; rb.querySelector('b').textContent = left.toFixed(1); }
+    $('recallBtn').classList.toggle('active', !!p.recall); $('tRecall').classList.toggle('active', !!p.recall);
     $('s0').textContent = g.score[0]; $('s1').textContent = g.score[1];
     $('clock').textContent = fmtTime(g.time);
     $('hpFill').style.transform = `scaleX(${Math.max(0, p.hp / p.maxHp)})`;
@@ -577,8 +617,10 @@ export class Hud {
   }
 }
 
+const SHOP_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
+
 export function helpHtml(touch) {
   return touch
-    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>商店</td><td>點金錢（回本陣才能買）</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
-    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>商店</td><td>P 或 B，或點金錢</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
+    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
+    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
 }

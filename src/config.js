@@ -27,6 +27,7 @@ export const GAME = {
   fountainHeal: 0.12,      // 泉水每秒回復最大值比例
   fountainDps: 450,
   shopRadius: 18,
+  recallTime: 5,          // 回城引導秒數（移動、攻擊、施法、受傷、暈眩都會中斷）
 };
 
 // 每一級所需經驗（累積）
