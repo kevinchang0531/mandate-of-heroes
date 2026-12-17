@@ -216,3 +216,21 @@ body.touchmode #goldBtn { font-size: 17px; padding: 6px 10px; }
 body.touchmode .tmini { display: block; }
 body.touchmode .recall-bar { bottom: 46%; }
 .side-btns .gold { flex: 1; }
+
+/* ── 傳送與合成 ── */
+.mini-btn.cooling, .tmini.cooling { filter: grayscale(.8) brightness(.7); }
+.mini-btn.cooling::after, .tmini.cooling::after { content: attr(data-cd); position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 700; color: #fff; text-shadow: 0 0 4px #000; }
+#tTp { background: radial-gradient(#6a4a1a, #2a1c0a); border-color: #ffb85a; }
+#minimap.tp-pick { outline: 2px solid #ffd35a; box-shadow: 0 0 16px #ffd35a88; cursor: crosshair; }
+.recall-bar.tp { border-color: #ffb85a88; }
+.recall-bar.tp .fill { background: linear-gradient(90deg, #ff9a3a, #ffe2a0); box-shadow: 0 0 8px #ffb85a; }
+.shop-tier { grid-column: 1 / -1; font-family: var(--serif); color: var(--gold); font-size: 14px; letter-spacing: .1em; margin: 6px 0 -2px; border-bottom: 1px solid #4a3a22; padding-bottom: 2px; }
+.shop-tier.t2 { color: #8fd8ff; } .shop-tier.t3 { color: #ff9a6a; }
+.shop-item.tier2 { border-color: #2e4658; } .shop-item.tier3 { border-color: #6a3a22; background: linear-gradient(#2a1a12, #1e140e); }
+.shop-item .recipe { display: flex; align-items: center; gap: 2px; margin-top: 3px; font-size: 15px; }
+.shop-item .recipe i { font-style: normal; opacity: .55; border-radius: 4px; padding: 0 1px; }
+.shop-item .recipe i.own { opacity: 1; background: #3d6a2a; box-shadow: 0 0 0 1px #7ad86a; }
+.shop-item .recipe em { font-style: normal; font-size: 11px; color: #c9b48a; }
+.shop-item .c { text-align: right; line-height: 1.1; }
+.shop-item .c s { display: block; color: #8a7a5a; font-weight: 400; font-size: 11px; }
+.shop-item.discount .c { color: #9cff8a; }

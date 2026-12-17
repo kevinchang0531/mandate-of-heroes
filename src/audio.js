@@ -163,6 +163,7 @@ export class Sfx {
       }
       case 'recallCancel': this.stopRecall(); this.tone('sine', 880, 330, 0.25, 0.08 * v, 0, d); this.noise(0.15, 0.08 * v, 'bandpass', 2000, 500, 0, 3, d); break;
       case 'recallDone': { this.stopRecall(); const dd = this.out(pan, 0.7); this.tone('sine', 400, 2400, 0.25, 0.08 * v, 0, dd); this.partials(1568, [[1, 1], [2, 0.5], [2.76, 0.4], [5.4, 0.2]], 0.06 * v, 1.6, 0.2, dd); this.drum(0.2, 0.3 * v, dd, 1.1); break; }
+      case 'combine': { const dd = this.out(pan, 0.6); this.drum(0, 0.3 * v, dd, 1.2); this.partials(880, [[1, 1], [2.0, 0.5], [2.76, 0.4], [5.4, 0.2]], 0.06 * v, 1.5, 0.05, dd); [0, 2, 4, 7].forEach((k, i) => this.pluck(note(10 + k), 0.08 + i * 0.07, 0.1 * v, dd, 9, 1.6)); break; }
       case 'click': this.tone('triangle', 900, 700, 0.04, 0.05, 0, d); this.pluck(note(12), 0.01, 0.05, d, 10, 0.4); break;
     }
   }

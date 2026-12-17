@@ -211,9 +211,13 @@ export class Hud {
   buildShop() {
     const list = $('shopList'); list.innerHTML = '';
     this.shopBtns = [];
+    const TIER = { 1: '基礎', 2: '進階（合成）', 3: '神兵（合成）' };
+    let lastTier = 0;
     for (const [n, it] of ITEMS.entries()) {
-      const b = document.createElement('button'); b.className = 'shop-item';
-      b.innerHTML = `${!this.touch && SHOP_KEYS[n] ? `<span class="hk">${SHOP_KEYS[n]}</span>` : ''}<span class="e">${it.icon}</span><span><b>${it.name}</b><small>${it.desc}</small></span><span class="c">${it.cost}</span>`;
+      if (it.tier !== lastTier) { lastTier = it.tier; const h = document.createElement('div'); h.className = 'shop-tier t' + it.tier; h.textContent = TIER[it.tier]; list.appendChild(h); }
+      const b = document.createElement('button'); b.className = 'shop-item tier' + it.tier;
+      const recipe = it.from ? `<span class="recipe">${it.from.map((c) => `<i data-c="${c}" title="${ITEM_BY_ID[c].name}">${ITEM_BY_ID[c].icon}</i>`).join('<em>＋</em>')}<em>＋${it.cost - it.from.reduce((s2, c) => s2 + ITEM_BY_ID[c].cost, 0)}</em></span>` : '';
+      b.innerHTML = `${!this.touch && SHOP_KEYS[n] ? `<span class="hk">${SHOP_KEYS[n]}</span>` : ''}<span class="e">${it.icon}</span><span><b>${it.name}</b><small>${it.desc}</small>${recipe}</span><span class="c">${it.cost}</span>`;
       b.onclick = () => this.buyIndex(n);
       list.appendChild(b); this.shopBtns.push([b, it]);
     }
@@ -221,13 +225,22 @@ export class Hud {
   buyIndex(n) {
     const it = ITEMS[n]; if (!it) return;
     const g = this.game, p = g.player;
-    if (g.buy(p, it.id)) { this.sfx.play('buy'); this.refreshShop(); }
+    const plan = g.buyPlan(p, it.id);
+    if (g.buy(p, it.id)) { this.sfx.play(plan.consume.length ? 'combine' : 'buy'); if (plan.consume.length) this.toast(`合成 ${it.name}！`, 1.4); this.refreshShop(); }
     else {
       this.sfx.play('deny');
       if (!g.inShop(p)) this.toast('回到泉水附近才能購買（按 B 回城）', 1.4);
-      else if (p.items.length >= 6) this.toast('裝備欄已滿，點裝備可賣出', 1.4);
-      else if (p.gold < it.cost) this.toast(`金錢不足（還差 ${Math.ceil(it.cost - p.gold)}）`, 1.2);
+      else if (plan.slots > 6) this.toast('裝備欄已滿，點裝備可賣出', 1.4);
+      else if (p.gold < plan.cost) this.toast(`金錢不足（還差 ${Math.ceil(plan.cost - p.gold)}）`, 1.2);
     }
+  }
+  doTeleport() {
+    const g = this.game, p = g.player;
+    if (this.tpMode) { this.tpMode = false; return; }
+    if (!p.alive) return;
+    if (p.tpCd > 0) { this.sfx.play('deny'); this.toast(`傳送冷卻中（${Math.ceil(p.tpCd)} 秒）`, 1); return; }
+    this.tpMode = true;
+    this.toast('點小地圖選擇要傳送的己方箭樓或帥鼎（Esc 取消）', 2.2);
   }
   doRecall() {
     const g = this.game, p = g.player;
@@ -239,7 +252,16 @@ export class Hud {
   refreshShop() {
     const g = this.game, p = g.player, inShop = g.inShop(p);
     $('shopHint').textContent = inShop ? `金錢 ${Math.floor(p.gold)}` : '回到本陣泉水附近才能購買';
-    for (const [b, it] of this.shopBtns) b.disabled = !inShop || p.gold < it.cost || p.items.length >= 6;
+    for (const [b, it] of this.shopBtns) {
+      const plan = g.buyPlan(p, it.id);
+      b.disabled = !inShop || p.gold < plan.cost || plan.slots > 6;
+      const c = b.querySelector('.c');
+      c.innerHTML = plan.cost < it.cost ? `<s>${it.cost}</s> ${plan.cost}` : `${it.cost}`;
+      b.classList.toggle('discount', plan.cost < it.cost);
+      // 已擁有的材料打勾
+      const left = [...p.items];
+      b.querySelectorAll('.recipe i').forEach((el) => { const k = left.indexOf(el.dataset.c); el.classList.toggle('own', k >= 0); if (k >= 0) left.splice(k, 1); });
+    }
     const inv = $('shopInv'); inv.innerHTML = '';
     for (let i = 0; i < 6; i++) {
       const s = document.createElement('div'); s.className = 'slot';
@@ -273,6 +295,8 @@ export class Hud {
     for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => this.toggle(b.dataset.close, false);
     $('goldBtn').onclick = () => this.toggle('shop');
     $('recallBtn').onclick = () => { this.sfx.unlock(); this.doRecall(); };
+    $('tpBtn').onclick = () => { this.sfx.unlock(); this.doTeleport(); };
+    $('tTp').onclick = () => { this.sfx.unlock(); this.doTeleport(); };
     $('tRecall').onclick = () => { this.sfx.unlock(); this.doRecall(); };
     $('tShop').onclick = () => { this.sfx.unlock(); this.toggle('shop'); };
     $('boardBtn').onclick = () => this.toggle('board');
@@ -311,6 +335,7 @@ export class Hud {
       const k = e.key.toUpperCase();
       if (e.key === 'Escape') {
         if (this.aiming >= 0) { this.cancelAim(); return; }
+        if (this.tpMode) { this.tpMode = false; return; }
         for (const id of ['shop', 'board']) if (!$(id).classList.contains('hidden')) { this.toggle(id, false); return; }
         this.cb.pause(!this.cb.paused()); return;
       }
@@ -319,6 +344,7 @@ export class Hud {
       if (i >= 0 && !e.repeat) { this.startAim(i); e.preventDefault(); return; }
       if (k === 'P') this.toggle('shop');
       if (k === 'B' && !e.repeat) this.doRecall();
+      if (k === 'T' && !e.repeat) this.doTeleport();
       // 商店開著時：數字鍵 1~9、0、-、= 直接購買對應裝備
       const hk = SHOP_KEYS.indexOf(e.key);
       if (hk >= 0 && !$('shop').classList.contains('hidden')) { e.preventDefault(); this.buyIndex(hk); return; }
@@ -338,7 +364,17 @@ export class Hud {
     window.addEventListener('mousemove', this.onMove);
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
-    $('minimap').onmousedown = (e) => { e.preventDefault(); this.sfx.unlock(); const p = this.miniToWorld(e); this.game.order({ type: 'move', x: p.x, z: p.z }); this.r.showClick(p.x, p.z); };
+    $('minimap').onmousedown = (e) => {
+      e.preventDefault(); this.sfx.unlock(); const p = this.miniToWorld(e);
+      if (this.tpMode || e.altKey) {
+        this.tpMode = false;
+        const r = this.game.order({ type: 'teleport', x: p.x, z: p.z });
+        if (r === 'cd') this.toast(`傳送冷卻中（${Math.ceil(this.game.player.tpCd)} 秒）`, 1);
+        if (r !== true) this.sfx.play('deny');
+        return;
+      }
+      this.game.order({ type: 'move', x: p.x, z: p.z }); this.r.showClick(p.x, p.z);
+    };
     $('minimap').oncontextmenu = (e) => e.preventDefault();
   }
 
@@ -453,6 +489,7 @@ export class Hud {
     const top = cy - Math.sin(110 * Math.PI / 180) * R - 32 - 70;
     $('tShop').style.left = (a.right - 56) + 'px'; $('tShop').style.top = top + 'px';
     $('tRecall').style.left = (a.right - 120) + 'px'; $('tRecall').style.top = top + 'px';
+    $('tTp').style.left = (a.right - 184) + 'px'; $('tTp').style.top = top + 'px';
   }
   autoAim(s) {
     const g = this.game, p = g.player;
@@ -534,11 +571,12 @@ export class Hud {
         }
         case 'level': if (e.isPlayer) { this.sfx.play('level'); if (e.level === GAME.ultLevel) this.toast('大招已解鎖！按 R 施放', 2); } break;
         case 'respawn': if (e.isPlayer) this.toast('重返戰場', 1.2); break;
+        case 'combine': if (!e.isPlayer && near(e.x, e.z) > 0.3) S('combine', e.x, e.z, null, {}, 0.5); break;
         case 'recall':
           if (e.isPlayer) {
             if (e.state === 'start') this.sfx.play('recallStart', 1);
-            if (e.state === 'cancel') { this.sfx.play('recallCancel', 1); this.toast('回城被打斷', 1); }
-            if (e.state === 'done') { this.sfx.play('recallDone', 1); this.toggle('shop', true); }
+            if (e.state === 'cancel') { this.sfx.play('recallCancel', 1); this.toast(e.kind === 'tp' ? '傳送被打斷' : '回城被打斷', 1); }
+            if (e.state === 'done') { this.sfx.play('recallDone', 1); if (e.kind !== 'tp') this.toggle('shop', true); }
           } else if (e.state === 'done' && Math.hypot(e.fromX - me.x, e.fromZ - me.z) < 30) S('recallDone', e.fromX, e.fromZ, null, {}, 0.6);
           break;
       }
@@ -553,7 +591,9 @@ export class Hud {
     this.sfx.setIntensity(fight + Math.min(0.2, g.time / 1800) + (p.hp / p.maxHp < 0.3 && p.alive ? 0.15 : 0));
     const rb = $('recallBar');
     rb.classList.toggle('hidden', !p.recall);
-    if (p.recall) { const left = Math.max(0, GAME.recallTime - p.recall.t); rb.querySelector('.fill').style.width = (p.recall.t / GAME.recallTime * 100) + '%'; rb.querySelector('b').textContent = left.toFixed(1); }
+    if (p.recall) { const D = p.recall.dur; rb.querySelector('span').textContent = p.recall.kind === 'tp' ? '傳送中' : '回城中'; rb.classList.toggle('tp', p.recall.kind === 'tp'); rb.querySelector('.fill').style.width = (p.recall.t / D * 100) + '%'; rb.querySelector('b').textContent = Math.max(0, D - p.recall.t).toFixed(1); }
+    for (const id of ['tpBtn', 'tTp']) { const el = $(id); el.classList.toggle('active', !!this.tpMode); el.classList.toggle('cooling', p.tpCd > 0); el.dataset.cd = p.tpCd > 0 ? Math.ceil(p.tpCd) : ''; }
+    $('minimap').classList.toggle('tp-pick', !!this.tpMode);
     $('recallBtn').classList.toggle('active', !!p.recall); $('tRecall').classList.toggle('active', !!p.recall);
     $('s0').textContent = g.score[0]; $('s1').textContent = g.score[1];
     $('clock').textContent = fmtTime(g.time);
@@ -609,6 +649,13 @@ export class Hud {
         g.strokeStyle = u.team === me.team ? '#fff' : '#300'; g.lineWidth = 1.5; g.stroke();
       } else { g.fillStyle = col; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
     }
+    if (this.tpMode) {
+      const pulse = 7 + Math.sin(performance.now() / 150) * 2;
+      for (const u of game.units) if (u.alive && (u.type === 'tower' || u.type === 'core') && u.team === me.team) {
+        g.strokeStyle = '#ffd35a'; g.lineWidth = 2; g.beginPath(); g.arc(P(u.x), P(u.z), pulse + (u.type === 'core' ? 3 : 0), 0, 7); g.stroke();
+      }
+    }
+    if (me.recall && me.recall.kind === 'tp') { g.strokeStyle = '#ffb85a'; g.lineWidth = 2; g.beginPath(); g.moveTo(P(me.x), P(me.z)); g.lineTo(P(me.recall.dest.x), P(me.recall.dest.z)); g.stroke(); }
     // 視野框
     const c = this.r.camTarget;
     g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 1;
@@ -621,6 +668,6 @@ const SHOP_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 
 export function helpHtml(touch) {
   return touch
-    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
-    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
+    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>傳送</td><td>點「傳送」再點小地圖上的己方箭樓或帥鼎，引導 3.5 秒後傳過去（冷卻 50 秒）</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）；進階裝備可用材料合成，只需補差價</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
+    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>傳送</td><td>T 後點小地圖（或 Alt＋點小地圖）：傳到最近的己方箭樓或帥鼎，引導 3.5 秒、冷卻 50 秒</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買；背包裡的材料會自動合成成進階裝備，只需補差價</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
 }

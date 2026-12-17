@@ -9,22 +9,22 @@
   <title>天命群雄 Mandate of Heroes</title>
   <meta name="description" content="原創神話奇幻三國 5v5 瀏覽器對戰：30 位三國人物、三條兵線、電腦與手機都能玩。" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css?v=ebdde220" />
+  <link rel="stylesheet" href="style.css?v=485319a9" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "./src/audio.js": "./src/audio.js?v=f7053a6f",
-        "./src/config.js": "./src/config.js?v=cf7c7676",
+        "./src/audio.js": "./src/audio.js?v=600ba70b",
+        "./src/config.js": "./src/config.js?v=8bd75228",
         "./src/fxkit.js": "./src/fxkit.js?v=298ba31f",
-        "./src/game.js": "./src/game.js?v=474c2612",
+        "./src/game.js": "./src/game.js?v=9702b1c0",
         "./src/heroes3d.js": "./src/heroes3d.js?v=93ea5b18",
         "./src/main.js": "./src/main.js?v=ac6dcfc4",
-        "./src/render.js": "./src/render.js?v=5c37a32a",
+        "./src/render.js": "./src/render.js?v=39c1598a",
         "./src/scenery.js": "./src/scenery.js?v=aaf08a59",
         "./src/skillfx.js": "./src/skillfx.js?v=0a21dfe7",
-        "./src/ui.js": "./src/ui.js?v=0f0e32fe"
+        "./src/ui.js": "./src/ui.js?v=25b2345f"
       }
     }
   </script>
@@ -83,6 +83,7 @@
       <div class="side">
         <div id="items" class="items"></div>
         <div class="side-btns">
+          <button id="tpBtn" class="mini-btn" title="傳送（T）：再點小地圖上的己方建築，引導 3.5 秒後傳過去">🌀<span class="key">T</span></button>
           <button id="recallBtn" class="mini-btn" title="回城（B）：引導 5 秒後傳回泉水，移動、攻擊、施法或受傷會中斷">🏯<span class="key">B</span></button>
           <button id="goldBtn" class="gold" title="商店（P）">🪙 <b id="gold">0</b><span class="key">P</span></button>
         </div>
@@ -94,6 +95,7 @@
       <div id="stick" class="stick"><div class="knob"></div></div>
       <div id="tskills" class="tskills"></div>
       <button id="tAttack" class="tattack">攻</button>
+      <button id="tTp" class="tmini">傳送</button>
       <button id="tRecall" class="tmini">回城</button>
       <button id="tShop" class="tmini">商店</button>
     </div>

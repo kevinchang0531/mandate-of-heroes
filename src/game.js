@@ -11,13 +11,14 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 export const HERO_BY_ID = Object.fromEntries(HEROES.map((h) => [h.id, h]));
 const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 const ROLE_LANE = { tank: 'top', fighter: 'top', assassin: 'mid', mage: 'mid', marksman: 'bot', support: 'bot' };
+// 電腦出裝目標（最終裝備，依序完成；材料會一件件先買）
 const BUILDS = {
-  tank: ['armor', 'boots', 'jade', 'tiger', 'pill', 'bag'],
-  fighter: ['blade', 'boots', 'halb', 'armor', 'qinggang', 'tiger'],
-  assassin: ['blade', 'boots', 'qinggang', 'halb', 'bag', 'armor'],
-  marksman: ['bow', 'boots', 'blade', 'halb', 'qinggang', 'bow'],
-  mage: ['book', 'boots', 'bag', 'seal', 'pill', 'jade'],
-  support: ['pill', 'boots', 'book', 'bag', 'jade', 'seal'],
+  tank: ['boots', 'tiger', 'zhenguo', 'bag', 'jade'],
+  fighter: ['boots', 'halb', 'tiger', 'pojun', 'armor'],
+  assassin: ['boots', 'qinggang', 'pojun', 'bag', 'armor'],
+  marksman: ['windboots', 'halb', 'crossbow', 'qinggang', 'tiger'],
+  mage: ['boots', 'seal', 'fan', 'pill', 'tiger'],
+  support: ['boots', 'pill', 'seal', 'tiger', 'jade'],
 };
 const STRUCT = { tower: 1, core: 1 };
 
@@ -328,28 +329,52 @@ export class Game {
   startRecall(h) {
     if (!h.alive || h.recall || h.dash || h.leaping || h.st.stun > 0) return false;
     if (this.inShop(h)) return false;
-    h.recall = { t: 0 };
+    const f = MAP.fountains[h.team];
+    return this.startChannel(h, { kind: 'recall', dur: GAME.recallTime, dest: { x: f.x + rnd(-2, 2), z: f.z + rnd(-2, 2) } });
+  }
+  // 傳送：以點擊位置找最近的己方建築（箭樓、帥鼎），落在建築靠本陣的一側
+  tpTarget(h, x, z) {
+    let best = null, bd = Infinity;
+    for (const u of this.units) if (u.alive && STRUCT[u.type] && u.team === h.team) { const dd = (u.x - x) ** 2 + (u.z - z) ** 2; if (dd < bd) { bd = dd; best = u; } }
+    return best;
+  }
+  startTeleport(h, x, z) {
+    if (!h.alive || h.recall || h.dash || h.leaping || h.st.stun > 0) return 'busy';
+    if ((h.tpCd || 0) > 0) return 'cd';
+    const t = this.tpTarget(h, x, z); if (!t) return 'none';
+    const f = MAP.fountains[h.team], dx = f.x - t.x, dz = f.z - t.z, L = Math.hypot(dx, dz) || 1, off = (t.r || 2) + 2.2;
+    const dest = { x: t.x + dx / L * off + rnd(-1, 1), z: t.z + dz / L * off + rnd(-1, 1) };
+    this.startChannel(h, { kind: 'tp', dur: GAME.tpTime, dest, structId: t.id });
+    return true;
+  }
+  unitById(id) { return this.units.find((u) => u.id === id); }
+  startChannel(h, c) {
+    h.recall = { t: 0, ...c };
     h.moveTo = null; h.target = null; h.stick = null;
-    this.events.push({ type: 'recall', state: 'start', unit: h.id, x: h.x, z: h.z, team: h.team, isPlayer: h.isPlayer });
+    this.events.push({ type: 'recall', kind: c.kind, state: 'start', unit: h.id, x: h.x, z: h.z, dest: c.dest, dur: c.dur, team: h.team, isPlayer: h.isPlayer });
     return true;
   }
   cancelRecall(h) {
     if (!h.recall) return;
-    h.recall = null;
-    this.events.push({ type: 'recall', state: 'cancel', unit: h.id, x: h.x, z: h.z, team: h.team, isPlayer: h.isPlayer });
+    const kind = h.recall.kind; h.recall = null;
+    this.events.push({ type: 'recall', kind, state: 'cancel', unit: h.id, x: h.x, z: h.z, team: h.team, isPlayer: h.isPlayer });
   }
   tickRecall(h, dt) {
     if (h.st.stun > 0 || !h.alive) { this.cancelRecall(h); return; }
-    h.recall.t += dt;
-    if (h.recall.t >= GAME.recallTime) {
-      const f = MAP.fountains[h.team], fx = h.x, fz = h.z;
+    const c = h.recall;
+    if (c.kind === 'tp') { const s = this.unitById(c.structId); if (!s || !s.alive) { this.cancelRecall(h); return; } }
+    c.t += dt;
+    if (c.t >= c.dur) {
+      const fx = h.x, fz = h.z;
       h.recall = null;
-      h.x = f.x + rnd(-2, 2); h.z = f.z + rnd(-2, 2);
-      this.events.push({ type: 'recall', state: 'done', unit: h.id, x: h.x, z: h.z, fromX: fx, fromZ: fz, team: h.team, isPlayer: h.isPlayer });
+      h.x = c.dest.x; h.z = c.dest.z;
+      if (c.kind === 'tp') h.tpCd = GAME.tpCd * (1 - (h.cdr || 0) * 0.5);
+      this.events.push({ type: 'recall', kind: c.kind, state: 'done', unit: h.id, x: h.x, z: h.z, fromX: fx, fromZ: fz, team: h.team, isPlayer: h.isPlayer });
     }
   }
 
   tickUnit(u, dt) {
+    if (u.tpCd > 0) u.tpCd -= dt;
     if (u.recall) this.tickRecall(u, dt);
     if (u.dash) return this.tickDash(u, dt);
     if (u.leaping) return this.tickLeap(u, dt);
@@ -475,6 +500,7 @@ export class Game {
     else if (cmd.type === 'cast') return this.cast(p, cmd.i, cmd.x, cmd.z);
     else if (cmd.type === 'stop') { p.moveTo = null; p.target = null; this.cancelRecall(p); }
     else if (cmd.type === 'recall') return this.startRecall(p);
+    else if (cmd.type === 'teleport') return this.startTeleport(p, cmd.x, cmd.z);
   }
 
   tickPlayer(p, dt) {
@@ -740,10 +766,32 @@ export class Game {
 
   // ── 商店 ─────────────────────────────────────────
   inShop(h) { return dist(h, MAP.fountains[h.team]) <= GAME.shopRadius || !h.alive; }
+  // 合成規劃：背包裡已有的材料（可多層）直接抵價，回傳實付金額與要消耗的格子
+  buyPlan(h, id) {
+    const avail = h.items.map((x, i) => ({ x, i, used: false }));
+    const walk = (iid) => {
+      const own = avail.find((a) => !a.used && a.x === iid);
+      if (own) { own.used = true; return 0; }
+      const it = ITEM_BY_ID[iid];
+      if (!it.from) return it.cost;
+      return it.cost - it.from.reduce((s, c) => s + ITEM_BY_ID[c].cost, 0) + it.from.reduce((s, c) => s + walk(c), 0);
+    };
+    const it = ITEM_BY_ID[id];
+    let cost = 0;
+    if (it.from) cost = it.cost - it.from.reduce((s, c) => s + ITEM_BY_ID[c].cost, 0) + it.from.reduce((s, c) => s + walk(c), 0);
+    else cost = it.cost;
+    const consume = avail.filter((a) => a.used).map((a) => a.i);
+    return { cost, consume, slots: h.items.length - consume.length + 1 };
+  }
   buy(h, id) {
     const it = ITEM_BY_ID[id];
-    if (!it || h.gold < it.cost || h.items.length >= INVENTORY_SIZE || !this.inShop(h)) return false;
-    h.gold -= it.cost; h.items.push(id); this.recalc(h);
+    if (!it || !this.inShop(h)) return false;
+    const plan = this.buyPlan(h, id);
+    if (h.gold < plan.cost || plan.slots > INVENTORY_SIZE) return false;
+    h.gold -= plan.cost;
+    h.items = h.items.filter((_, i) => !plan.consume.includes(i));
+    h.items.push(id); this.recalc(h);
+    if (plan.consume.length) this.events.push({ type: 'combine', unit: h.id, item: id, x: h.x, z: h.z, isPlayer: h.isPlayer });
     this.events.push({ type: 'buy', isPlayer: h.isPlayer, name: it.name });
     return true;
   }
@@ -779,6 +827,7 @@ export class Game {
     const fountain = MAP.fountains[h.team];
     const hpR = h.hp / h.maxHp;
     ai.attack = null;
+    if (h.recall && h.recall.kind === 'tp') { ai.goal = null; return; } // 傳送引導中站著別動
 
     // 回泉水補血、買裝
     if (ai.state === 'recall') {
@@ -845,6 +894,11 @@ export class Game {
   botRejoin(h) {
     const path = h.team === 0 ? this.lanes[h.lane] : [...this.lanes[h.lane]].reverse();
     h.laneIdx = 0;
+    // 傳送到自己這一路最前面的己方箭樓
+    if (!(h.tpCd > 0)) {
+      const towers = this.units.filter((u) => u.alive && u.type === 'tower' && u.team === h.team && u.lane === h.lane).sort((a, b) => a.tier - b.tier);
+      if (towers[0]) this.startTeleport(h, towers[0].x, towers[0].z);
+    }
   }
   botLaneBack(h) {
     const path = h.team === 0 ? this.lanes[h.lane] : [...this.lanes[h.lane]].reverse();
@@ -893,12 +947,24 @@ export class Game {
   }
 
   botShop(h) {
-    const build = BUILDS[h.role];
-    for (const id of build) {
-      const owned = h.items.filter((x) => x === id).length, want = build.filter((x) => x === id).length;
-      if (owned >= want) continue;
-      if (h.gold >= ITEM_BY_ID[id].cost) this.buy(h, id);
-      break;
+    // 已有某件（或用它合成出的更高階裝備）就算完成
+    const has = (id) => h.items.some((x) => x === id || this.contains(x, id));
+    for (let guard = 0; guard < 4; guard++) {
+      const goal = BUILDS[h.role].find((id) => !has(id));
+      if (!goal) return;
+      // 由上往下找：買得起就買目標本身，否則挑一件還沒有的材料
+      const step = (id) => {
+        const plan = this.buyPlan(h, id);
+        if (h.gold >= plan.cost && plan.slots <= INVENTORY_SIZE) return id;
+        const it = ITEM_BY_ID[id];
+        if (!it.from) return null;
+        const need = [...it.from]; for (const x of h.items) { const k = need.indexOf(x); if (k >= 0) need.splice(k, 1); }
+        for (const c of need) { const r = step(c); if (r) return r; }
+        return null;
+      };
+      const id = step(goal);
+      if (!id || !this.buy(h, id)) return;
     }
   }
+  contains(id, part) { const it = ITEM_BY_ID[id]; return !!it.from && it.from.some((c) => c === part || this.contains(c, part)); }
 }

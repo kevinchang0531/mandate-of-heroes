@@ -297,11 +297,17 @@ export class Renderer {
 
   // 回城：腳下旋轉法陣＋逐漸升起的光柱與光點；完成時原地與泉水各一道光柱
   recallFx(e) {
-    const col = new THREE.Color('#8fd8ff'), gold = new THREE.Color('#ffe7a0');
+    const tp = e.kind === 'tp';
+    const col = new THREE.Color(tp ? '#ffb85a' : '#8fd8ff'), gold = new THREE.Color(tp ? '#fff0c0' : '#ffe7a0');
     if (e.state === 'start') {
-      const id = e.unit, T = GAME.recallTime;
+      const id = e.unit, T = e.dur || GAME.recallTime;
       const alive = () => { const u = this.unitById(id); return u && u.alive && u.recall ? u : null; };
       const end = (f) => { f.t = f.life; };
+      // 傳送：目的地也出現法陣（敵人看得到你要傳去哪）
+      if (tp && e.dest) this.decal(e.dest.x, e.dest.z, 4, col, circleTex, T + 0.3, (m, f) => {
+        const u = alive(); if (!u) return end(f);
+        const k = u.recall.t / T; m.rotation.z = -f.t * (2 + k * 5); m.material.opacity = Math.min(1, f.t / 0.3) * (0.5 + k * 0.5); m.scale.setScalar(4 + Math.sin(f.t * 6) * 0.2);
+      });
       this.decal(e.x, e.z, 5, col, circleTex, T + 0.3, (m, f) => {
         const u = alive(); if (!u) return end(f);
         const k = u.recall.t / T;
@@ -380,6 +386,11 @@ export class Renderer {
           this.pillarFx(e.x, e.z, 4, c, 1.4, 24);
           this.shake = Math.max(this.shake, e.utype === 'core' ? 1.6 : 0.9);
         } else this.particles(e.x, e.z, '#d8c8b0', 6, 1, 0.6, 3, 0.5);
+      } else if (e.type === 'combine') {
+        const gold = new THREE.Color('#ffd35a');
+        this.circleFx(e.x, e.z, 2.6, gold, 1.0, e.unit, 4);
+        this.particles(e.x, e.z, gold, 26, 0.3, 1.0, 6, 0.5, 3, 1.4);
+        this.flashSprite(e.x, 2, e.z, 4, gold, 0.4);
       } else if (e.type === 'recall') {
         this.recallFx(e);
       } else if (e.type === 'level') {

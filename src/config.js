@@ -27,6 +27,8 @@ export const GAME = {
   fountainHeal: 0.12,      // 泉水每秒回復最大值比例
   fountainDps: 450,
   shopRadius: 18,
+  tpTime: 3.5,            // 傳送引導秒數（同樣會被打斷）
+  tpCd: 50,               // 傳送冷卻秒數
   recallTime: 5,          // 回城引導秒數（移動、攻擊、施法、受傷、暈眩都會中斷）
 };
 
@@ -319,19 +321,25 @@ export const HEROES = [
     ] },
 ];
 
+// 裝備：tier 1 基礎、2 進階、3 神兵。from = 合成材料，cost 是總價（含材料），合成時只需補差價
 export const ITEMS = [
-  { id: 'boots',  name: '踏雲靴', cost: 350,  icon: '👢', stats: { spd: 1.0 }, desc: '移動速度 +1' },
-  { id: 'blade',  name: '環首刀', cost: 420,  icon: '🗡️', stats: { atk: 18 }, desc: '攻擊力 +18' },
-  { id: 'bow',    name: '鐵脊弓', cost: 480,  icon: '🏹', stats: { as: 0.25 }, desc: '攻擊速度 +25%' },
-  { id: 'armor',  name: '魚鱗甲', cost: 500,  icon: '🛡️', stats: { armor: 8, hp: 120 }, desc: '護甲 +8、生命 +120' },
-  { id: 'jade',   name: '和氏玉璧', cost: 520, icon: '💠', stats: { hp: 280 }, desc: '生命 +280' },
-  { id: 'book',   name: '太公兵書', cost: 560, icon: '📜', stats: { sp: 0.15, mp: 150 }, desc: '技能傷害 +15%、魔力 +150' },
-  { id: 'pill',   name: '九轉金丹', cost: 400, icon: '🔮', stats: { regen: 4, mpRegen: 3 }, desc: '每秒回血 +4、回魔 +3' },
-  { id: 'bag',    name: '錦囊',   cost: 650,  icon: '🎴', stats: { cdr: 0.15 }, desc: '冷卻縮減 15%' },
-  { id: 'halb',   name: '飲血戟', cost: 800,  icon: '🔱', stats: { atk: 15, ls: 0.15 }, desc: '攻擊力 +15、吸血 15%' },
-  { id: 'qinggang', name: '青釭劍', cost: 1100, icon: '⚔️', stats: { atk: 42 }, desc: '攻擊力 +42' },
-  { id: 'seal',   name: '傳國玉璽', cost: 1200, icon: '🏯', stats: { sp: 0.3, cdr: 0.1 }, desc: '技能傷害 +30%、冷卻縮減 10%' },
-  { id: 'tiger',  name: '虎符',   cost: 1150, icon: '🐯', stats: { hp: 350, armor: 12 }, desc: '生命 +350、護甲 +12' },
+  { id: 'boots',  tier: 1, name: '踏雲靴', cost: 350,  icon: '👢', stats: { spd: 1.0 }, desc: '移動速度 +1' },
+  { id: 'blade',  tier: 1, name: '環首刀', cost: 420,  icon: '🗡️', stats: { atk: 18 }, desc: '攻擊力 +18' },
+  { id: 'bow',    tier: 1, name: '鐵脊弓', cost: 480,  icon: '🏹', stats: { as: 0.25 }, desc: '攻擊速度 +25%' },
+  { id: 'armor',  tier: 1, name: '魚鱗甲', cost: 500,  icon: '🛡️', stats: { armor: 8, hp: 120 }, desc: '護甲 +8、生命 +120' },
+  { id: 'jade',   tier: 1, name: '和氏玉璧', cost: 520, icon: '💠', stats: { hp: 280 }, desc: '生命 +280' },
+  { id: 'book',   tier: 1, name: '太公兵書', cost: 560, icon: '📜', stats: { sp: 0.15, mp: 150 }, desc: '技能傷害 +15%、魔力 +150' },
+  { id: 'pill',   tier: 1, name: '九轉金丹', cost: 400, icon: '🔮', stats: { regen: 4, mpRegen: 3 }, desc: '每秒回血 +4、回魔 +3' },
+  { id: 'bag',    tier: 1, name: '錦囊',   cost: 650,  icon: '🎴', stats: { cdr: 0.15 }, desc: '冷卻縮減 15%' },
+  { id: 'halb',   tier: 2, name: '飲血戟', cost: 950,  icon: '🔱', from: ['blade', 'pill'], stats: { atk: 26, ls: 0.16, regen: 3 }, desc: '攻擊力 +26、吸血 16%、回血 +3' },
+  { id: 'qinggang', tier: 2, name: '青釭劍', cost: 1100, icon: '⚔️', from: ['blade', 'blade'], stats: { atk: 46 }, desc: '攻擊力 +46' },
+  { id: 'seal',   tier: 2, name: '傳國玉璽', cost: 1450, icon: '🏯', from: ['book', 'bag'], stats: { sp: 0.3, cdr: 0.15, mp: 200 }, desc: '技能傷害 +30%、冷卻縮減 15%、魔力 +200' },
+  { id: 'tiger',  tier: 2, name: '虎符',   cost: 1150, icon: '🐯', from: ['armor', 'jade'], stats: { hp: 420, armor: 12 }, desc: '生命 +420、護甲 +12' },
+  { id: 'windboots', tier: 2, name: '追風靴', cost: 1100, icon: '🥾', from: ['boots', 'bow'], stats: { spd: 1.6, as: 0.3 }, desc: '移動速度 +1.6、攻擊速度 +30%' },
+  { id: 'crossbow', tier: 2, name: '諸葛連弩', cost: 1780, icon: '🎯', from: ['bow', 'bow', 'blade'], stats: { as: 0.65, atk: 20 }, desc: '攻擊速度 +65%、攻擊力 +20' },
+  { id: 'pojun',  tier: 3, name: '破軍戟', cost: 2600, icon: '🪓', from: ['qinggang', 'halb'], stats: { atk: 85, ls: 0.2 }, desc: '攻擊力 +85、吸血 20%' },
+  { id: 'zhenguo', tier: 3, name: '鎮國甲', cost: 2150, icon: '🏛️', from: ['tiger', 'pill'], stats: { hp: 600, armor: 18, regen: 9 }, desc: '生命 +600、護甲 +18、回血 +9' },
+  { id: 'fan',    tier: 3, name: '臥龍羽扇', cost: 2600, icon: '🪶', from: ['seal', 'jade'], stats: { sp: 0.5, cdr: 0.2, hp: 320, mp: 260 }, desc: '技能傷害 +50%、冷卻縮減 20%、生命 +320、魔力 +260' },
 ];
 export const INVENTORY_SIZE = 6;
 
