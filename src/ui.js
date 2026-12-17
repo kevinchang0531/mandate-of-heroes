@@ -1,5 +1,5 @@
 // 介面：選將畫面、HUD、商店、小地圖、滑鼠鍵盤與觸控操作。
-import { GAME, HEROES, ROLES, ITEMS, KINGDOMS, ELEMENTS, MAP, DIFFICULTY, XP_TABLE, UNITS } from './config.js';
+import { GAME, HEROES, ROLES, ITEMS, KINGDOMS, ELEMENTS, MAP, DIFFICULTY, XP_TABLE, UNITS, JUNGLE, CAMPS } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const KEYS = ['Q', 'W', 'E', 'R'];
@@ -553,7 +553,20 @@ export class Hud {
         case 'death':
           if (e.utype === 'hero') this.sfx.play('death', near(e.x, e.z) + 0.2, null, pan(e.x));
           else if (e.utype === 'melee' || e.utype === 'archer') this.sfx.play('creepDeath', near(e.x, e.z));
+          else if (e.utype === 'neutral') { if (e.epic) this.sfx.play('roar', 1, null, pan(e.x), { big: true }); else S('creepDeath', e.x, e.z, null, {}, 1.3); }
           break;
+        case 'camp':
+          if (e.epic) { this.feed('<span class="n">夔牛</span> 出現在上路河道的雷澤！'); this.sfx.play('roar', Math.max(0.35, near(e.x, e.z)), null, pan(e.x)); }
+          break;
+        case 'jungle': {
+          const B = JUNGLE.buffs[e.kind];
+          if (e.kind === 'kui') {
+            this.feed(`${e.isPlayerTeam ? '<span class="a">我方</span>' : '<span class="b">敵方</span>'}擊殺了 <span class="n">夔牛</span>，全隊獲得「${B.name}」`);
+            this.toast(e.isPlayerTeam ? `擊殺夔牛！全隊獲得「${B.name}」` : `敵方擊殺了夔牛`, 2.2);
+            if (e.isPlayerTeam) this.sfx.play('buff', 1, 'thunder');
+          } else if (e.isPlayer) { this.toast(`${B.icon} 獲得「${B.name}」`, 1.8); this.feed(`<span class="n">${B.name}</span>：${B.desc}（${B.dur} 秒）`); this.sfx.play('buff', 1, e.kind === 'tiger' ? 'fire' : 'wind'); }
+          break;
+        }
         case 'kill': {
           const a = e.killerTeam === me.team ? 'a' : 'b';
           this.feed(`<span class="${a}">${e.killer}</span> 擊倒了 <span class="${a === 'a' ? 'b' : 'a'}">${e.victim}</span>`);
@@ -617,6 +630,13 @@ export class Hud {
     if (this.tskillEls) this.tskillEls.forEach(upd);
     const slots = $('items').children;
     for (let i = 0; i < 6; i++) { const id = p.items[i]; slots[i].textContent = id ? ITEM_BY_ID[id].icon : ''; slots[i].title = id ? ITEM_BY_ID[id].name : ''; }
+    // 野怪增益
+    const jb = p.alive ? p.buffs.filter((b) => b.jg) : [];
+    const sig = jb.map((b) => b.jg + Math.ceil(b.t)).join();
+    if (sig !== this.jbSig) {
+      this.jbSig = sig;
+      $('jbuffs').innerHTML = jb.map((b) => { const B = JUNGLE.buffs[b.jg]; return `<div class="jbuff" style="--c:${B.color}" title="${B.name}：${B.desc}">${B.icon}<b>${Math.ceil(b.t)}</b></div>`; }).join('');
+    }
     $('dead').classList.toggle('hidden', p.alive);
     if (!p.alive) $('deadT').textContent = Math.ceil(p.respawn);
     if (!$('shop').classList.contains('hidden') && (this.shopTick = (this.shopTick || 0) + 1) % 15 === 0) this.refreshShop();
@@ -637,8 +657,17 @@ export class Hud {
     const g = this.mini, game = this.game, W = 220, me = game.player;
     const P = (v) => (v / MAP.size + 0.5) * W;
     g.drawImage(this.miniBg, 0, 0);
+    // 野怪營地：活著畫圖示，打掉了畫灰圈；夔牛另外標重生倒數
+    for (const c of game.camps) {
+      const x = P(c.x), y = P(c.z), big = c.epic ? 7 : c.def.units.length === 1 ? 5 : 3.5;
+      const col = c.epic ? '#8fd8ff' : c.kind === 'tiger' ? '#ff7a3a' : c.kind === 'crane' ? '#46c8ff' : '#f0c070';
+      g.beginPath(); g.arc(x, y, big, 0, 7);
+      if (c.alive) { g.fillStyle = col; g.fill(); g.strokeStyle = '#1a1008'; g.lineWidth = 1.5; g.stroke(); }
+      else { g.strokeStyle = 'rgba(220,210,190,0.45)'; g.lineWidth = 1; g.stroke(); }
+      if (c.epic && !c.alive) { g.font = 'bold 10px sans-serif'; g.fillStyle = '#bfe8ff'; g.textAlign = 'center'; g.fillText(Math.ceil(c.timer), x, y + 3.5); }
+    }
     for (const u of game.units) {
-      if (!u.alive) continue;
+      if (!u.alive || u.team === 2) continue;
       if (u.team !== me.team && game.isInvis(u)) continue;
       const col = u.team === 0 ? GAME.teams[0].color : GAME.teams[1].color;
       const x = P(u.x), y = P(u.z);
@@ -668,6 +697,6 @@ const SHOP_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 
 export function helpHtml(touch) {
   return touch
-    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>傳送</td><td>點「傳送」再點小地圖上的己方箭樓或帥鼎，引導 3.5 秒後傳過去（冷卻 50 秒）</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）；進階裝備可用材料合成，只需補差價</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
-    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>傳送</td><td>T 後點小地圖（或 Alt＋點小地圖）：傳到最近的己方箭樓或帥鼎，引導 3.5 秒、冷卻 50 秒</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買；背包裡的材料會自動合成成進階裝備，只需補差價</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
+    ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>傳送</td><td>點「傳送」再點小地圖上的己方箭樓或帥鼎，引導 3.5 秒後傳過去（冷卻 50 秒）</td></tr><tr><td>打野</td><td>兩路之間的樹林裡有野怪營地，點野怪攻擊；打赤焰虎得「虎威」、打青鸞得「鸞息」，河道雷澤的夔牛讓全隊獲得「天命所歸」</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）；進階裝備可用材料合成，只需補差價</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
+    : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>傳送</td><td>T 後點小地圖（或 Alt＋點小地圖）：傳到最近的己方箭樓或帥鼎，引導 3.5 秒、冷卻 50 秒</td></tr><tr><td>打野</td><td>右鍵點野怪攻擊。山賊營、狼穴給金錢經驗；赤焰虎給「虎威」（攻擊、吸血、緩速）、青鸞給「鸞息」（冷卻、回魔）；3 分鐘後河道雷澤出現夔牛，擊殺後全隊獲得「天命所歸」。野怪被拉太遠會回營補滿血</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買；背包裡的材料會自動合成成進階裝備，只需補差價</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
 }

@@ -1,5 +1,5 @@
 // 遊戲模擬：單位、戰鬥、技能、兵線、AI。完全不碰畫面，畫面由 render.js 讀取這裡的狀態。
-import { GAME, HEROES, ROLES, UNITS, MAP, ITEMS, XP_TABLE, REWARD, DIFFICULTY, INVENTORY_SIZE } from './config.js';
+import { GAME, HEROES, ROLES, UNITS, MAP, ITEMS, XP_TABLE, REWARD, DIFFICULTY, INVENTORY_SIZE, NEUTRALS, CAMPS, JUNGLE, campList } from './config.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -13,14 +13,15 @@ const ITEM_BY_ID = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 const ROLE_LANE = { tank: 'top', fighter: 'top', assassin: 'mid', mage: 'mid', marksman: 'bot', support: 'bot' };
 // 電腦出裝目標（最終裝備，依序完成；材料會一件件先買）
 const BUILDS = {
-  tank: ['boots', 'tiger', 'zhenguo', 'bag', 'jade'],
-  fighter: ['boots', 'halb', 'tiger', 'pojun', 'armor'],
-  assassin: ['boots', 'qinggang', 'pojun', 'bag', 'armor'],
-  marksman: ['windboots', 'halb', 'crossbow', 'qinggang', 'tiger'],
-  mage: ['boots', 'seal', 'fan', 'pill', 'tiger'],
-  support: ['boots', 'pill', 'seal', 'tiger', 'jade'],
+  tank: ['boots', 'tiger', 'zhenguo', 'bag', 'jade', 'fan'],
+  fighter: ['boots', 'halb', 'tiger', 'pojun', 'armor', 'zhenguo'],
+  assassin: ['boots', 'qinggang', 'pojun', 'bag', 'armor', 'zhenguo'],
+  marksman: ['windboots', 'halb', 'crossbow', 'qinggang', 'tiger', 'pojun'],
+  mage: ['boots', 'seal', 'fan', 'pill', 'tiger', 'zhenguo'],
+  support: ['boots', 'pill', 'seal', 'tiger', 'jade', 'fan', 'zhenguo'],
 };
 const STRUCT = { tower: 1, core: 1 };
+export const NEUTRAL = 2; // 野怪的陣營編號
 
 let NEXT_ID = 1;
 
@@ -41,6 +42,17 @@ export class Game {
     for (const [k, pts] of Object.entries(MAP.lanes)) this.lanes[k] = pts.map(([x, z]) => ({ x, z }));
     this.buildStructures();
     this.buildHeroes(playerHero);
+    this.camps = campList().map((c) => ({ ...c, def: CAMPS[c.kind], timer: CAMPS[c.kind].first, units: [], alive: false }));
+    this.assignJunglers();
+  }
+
+  // 每隊挑一位電腦戰士或刺客去打野（玩家自己不算）
+  assignJunglers() {
+    for (let team = 0; team < 2; team++) {
+      const bots = this.units.filter((u) => u.type === 'hero' && u.team === team && !u.isPlayer);
+      const j = bots.find((h) => h.role === 'assassin') || bots.find((h) => h.role === 'fighter');
+      if (j) { j.lane = 'jungle'; j.jungler = true; }
+    }
   }
 
   // ── 建立 ──────────────────────────────────────────
@@ -156,7 +168,7 @@ export class Game {
   towerInvuln(t) { return t.tier === 2 && this.units.some((o) => o.alive && o.type === 'tower' && o.team === t.team && o.lane === t.lane && o.tier === 1); }
   coreInvuln(c) { return this.units.filter((o) => o.alive && o.type === 'tower' && o.team === c.team && o.tier === 2).length >= 3; }
   skillScale(h) {
-    let m = (1 + GAME.skillScalePerLevel * (h.level - 1)) * (1 + (h.sp || 0));
+    let m = (1 + GAME.skillScalePerLevel * (h.level - 1)) * (1 + (h.sp || 0) + this.buffSum(h, 'sp'));
     if (h.team !== this.player.team && !h.isPlayer) m *= this.diff.dmg;
     return m;
   }
@@ -180,6 +192,8 @@ export class Game {
       const ls = (src.lsItem || 0) + this.buffSum(src, 'ls');
       if (ls > 0) src.hp = Math.min(src.maxHp, src.hp + dmg * ls);
     }
+    if (tgt.team === NEUTRAL && src && src.type === 'hero') this.aggroCamp(tgt, src);
+    if (src && src.type === 'hero' && kind === 'phys' && dmg > 0) { const hs = this.buffMax(src, 'hitSlow'); if (hs && !STRUCT[tgt.type]) this.addBuff(tgt, { t: 1.2, slow: hs }); }
     if (src && src.type === 'hero') {
       tgt.dmgBy && (tgt.dmgBy[src.id] = this.time);
       this.breakInvis(src);
@@ -200,6 +214,7 @@ export class Game {
   kill(u, src) {
     u.alive = false; u.hp = 0;
     this.events.push({ type: 'death', unit: u.id, utype: u.type, x: u.x, z: u.z, team: u.team });
+    if (u.team === NEUTRAL) return this.killNeutral(u, src);
     const enemy = 1 - u.team;
     let killer = src && src.type === 'hero' ? src : null;
     if (u.type === 'melee' || u.type === 'archer') {
@@ -208,6 +223,7 @@ export class Game {
       for (const h of near) this.giveXp(h, (u.type === 'melee' ? REWARD.meleeXp : REWARD.archerXp) * (near.length > 1 ? 0.7 : 1));
     } else if (u.type === 'hero') {
       u.deaths++;
+      if (u.ai && this.camps) { const ep = this.camps.find((c) => c.epic); if (ep && d2(u, ep) < 20 * 20) u.ai.epicBan = this.time + 150; }
       u.respawn = GAME.respawnBase + GAME.respawnPerLevel * u.level;
       u.buffs = []; u.st.stun = 0; u.st.root = 0; u.dash = null;
       if (!killer) { // 被箭樓或兵卒打死 → 算給最後傷害他的敵方英雄
@@ -215,7 +231,7 @@ export class Game {
         for (const [id, t] of Object.entries(u.dmgBy)) if (t > bt) { const h = this.units.find((x) => x.id === +id); if (h && h.team === enemy) { best = h; bt = t; } }
         killer = best;
       }
-      this.score[enemy]++;
+      if (killer || !src || src.team !== NEUTRAL) this.score[enemy]++;
       const bounty = REWARD.heroGold + REWARD.heroGoldPerLevel * u.level;
       if (killer) { killer.gold += bounty; killer.kills++; }
       for (const [id, t] of Object.entries(u.dmgBy)) {
@@ -226,7 +242,7 @@ export class Game {
       const near = this.heroesNear(u, enemy, GAME.xpRange);
       for (const h of near) this.giveXp(h, (REWARD.heroXp + REWARD.heroXpPerLevel * u.level) / Math.max(1, near.length * 0.75));
       u.dmgBy = {};
-      this.events.push({ type: 'kill', killer: killer ? killer.name : '箭樓', killerTeam: enemy, victim: u.name, victimTeam: u.team, byPlayer: killer === this.player, ofPlayer: u === this.player });
+      this.events.push({ type: 'kill', killer: killer ? killer.name : src && src.team === NEUTRAL ? src.name : '箭樓', killerTeam: enemy, victim: u.name, victimTeam: u.team, byPlayer: killer === this.player, ofPlayer: u === this.player });
     } else if (u.type === 'tower') {
       for (const h of this.units) if (h.type === 'hero' && h.team === enemy) h.gold += REWARD.towerTeamGold;
       if (killer) killer.gold += REWARD.towerGold;
@@ -268,6 +284,7 @@ export class Game {
     this.tickZones(dt);
     this.tickPending(dt);
     this.tickFountains(dt);
+    this.tickCamps(dt);
     // 清掉死掉的兵卒
     if (this.units.length > 40) this.units = this.units.filter((u) => u.alive || u.type === 'hero' || STRUCT[u.type] || (u.deadT = (u.deadT || 0) + dt) < 1.5);
   }
@@ -303,8 +320,8 @@ export class Game {
     }
     u.buffs = u.buffs.filter((b) => b.t > 0 && !(b.shieldOnly && b.shieldLeft <= 0));
     if (u.type === 'hero') {
-      u.hp = Math.min(u.maxHp, u.hp + u.regen * dt);
-      u.mp = Math.min(u.maxMp, u.mp + u.mpRegen * dt);
+      u.hp = Math.min(u.maxHp, u.hp + (u.regen + this.buffSum(u, 'rg')) * dt);
+      u.mp = Math.min(u.maxMp, u.mp + (u.mpRegen + this.buffSum(u, 'mpr')) * dt);
       u.gold += GAME.passiveGold * dt;
       for (let i = 0; i < 4; i++) u.cds[i] = Math.max(0, u.cds[i] - dt);
       for (const k in u.dmgBy) if (this.time - u.dmgBy[k] > 12) delete u.dmgBy[k];
@@ -381,6 +398,7 @@ export class Game {
     if (u.st.stun > 0) return;
     if (u.type === 'hero') { if (u.isPlayer) this.tickPlayer(u, dt); else this.tickBot(u, dt); }
     else if (STRUCT[u.type]) this.tickTower(u, dt);
+    else if (u.team === NEUTRAL) this.tickNeutral(u, dt);
     else this.tickCreep(u, dt);
   }
 
@@ -415,7 +433,7 @@ export class Game {
     if (u.type === 'hero') this.breakInvis(u);
     if (u.range > 3) {
       this.projectiles.push({ homing: t, src: u, team: u.team, x: u.x, z: u.z, y: STRUCT[u.type] ? 6 : 1.4, spd: STRUCT[u.type] ? 28 : 24, dmg, kind: 'phys',
-        el: STRUCT[u.type] ? (u.team === 0 ? 'gold' : 'shadow') : u.type === 'archer' ? 'earth' : (u.def ? u.def.skills[0].el : 'gold'), atk: true, life: 3 });
+        el: STRUCT[u.type] ? (u.team === 0 ? 'gold' : 'shadow') : u.el || (u.type === 'archer' ? 'earth' : (u.def ? u.def.skills[0].el : 'gold')), atk: true, life: 3 });
     } else {
       this.damage(u, t, dmg, 'phys');
     }
@@ -427,6 +445,7 @@ export class Game {
     let best = null, bd = r * r;
     for (const e of this.units) {
       if (e.team === u.team || this.targetable(e, u) !== true) continue;
+      if (e.team === NEUTRAL && !(u.type === 'hero' && e.aggro === u)) continue; // 野怪只在牠正打你時才會被自動鎖定
       if (filter && !filter(e)) continue;
       const dd = d2(u, e) - (e.r || 0) * (e.r || 0);
       if (dd < bd) { bd = dd; best = e; }
@@ -541,7 +560,7 @@ export class Game {
     const clampPt = (max) => { const k = Math.min(L, max); return { x: h.x + nx * k, z: h.z + nz * k }; };
     const ok = this.castKind(h, s, sc, nx, nz, L, clampPt);
     if (ok === false) return false;
-    h.cds[i] = s.cd * (1 - (h.cdr || 0)) * (1 - 0.02 * (h.level - 1));
+    h.cds[i] = s.cd * (1 - Math.min(0.5, (h.cdr || 0) + this.buffSum(h, 'cdr'))) * (1 - 0.02 * (h.level - 1));
     h.mp -= s.mp;
     h.face = Math.atan2(nx, nz);
     h.anim = 0.45;
@@ -764,6 +783,102 @@ export class Game {
     this.pending = this.pending.filter((p) => !p.done);
   }
 
+  // ── 野怪 ─────────────────────────────────────────
+  tickCamps(dt) {
+    for (const c of this.camps) {
+      if (c.alive) {
+        if (c.units.every((u) => !u.alive)) { c.alive = false; c.timer = c.def.respawn; }
+        continue;
+      }
+      c.timer -= dt;
+      if (c.timer <= 0) this.spawnCamp(c);
+    }
+  }
+  spawnCamp(c) {
+    const scale = 1 + JUNGLE.scalePerMin * (this.time / 60);
+    const n = c.def.units.length;
+    c.units = c.def.units.map((k, i) => {
+      const d = NEUTRALS[k];
+      const a = n === 1 ? 0 : (i / n) * TAU + 0.5, rr = n === 1 ? 0 : i === 0 ? 0 : 2.2;
+      const hx = c.x + Math.sin(a) * rr, hz = c.z + Math.cos(a) * rr;
+      return this.addUnit({ type: 'neutral', kind: k, team: NEUTRAL, camp: c, home: { x: hx, z: hz }, x: hx, z: hz, r: d.r,
+        hp: d.hp * scale, maxHp: d.hp * scale, atk: d.atk * scale, as: d.as, range: d.range, armor: d.armor, spdBase: d.spd, name: d.name,
+        face: Math.atan2(-c.x, -c.z) + rnd(-0.6, 0.6), dmgBy: {}, el: d.el, aggro: null, lost: 0, stompCd: d.stomp ? d.stomp.cd : 0, epic: !!c.epic });
+    });
+    c.alive = true;
+    this.events.push({ type: 'camp', state: 'spawn', camp: c.id, kind: c.kind, x: c.x, z: c.z, epic: !!c.epic });
+  }
+  // 打到營地裡任何一隻，整營一起還手
+  aggroCamp(u, src) {
+    for (const m of u.camp.units) if (m.alive && (!m.aggro || !m.aggro.alive || m.resetting)) { m.aggro = src; m.lost = 0; m.resetting = false; }
+  }
+  tickNeutral(u, dt) {
+    const d = NEUTRALS[u.kind];
+    const home = u.home;
+    const away = dist(u, home);
+    const t = u.aggro;
+    const valid = t && t.alive && this.targetable(t, u) === true && dist(t, u.camp) <= JUNGLE.leash + 6;
+    if (valid && away <= JUNGLE.leash && !u.resetting) {
+      u.lost = this.inAttackRange(u, t) ? 0 : u.lost + dt;
+      if (u.lost > JUNGLE.giveUp) { u.resetting = true; u.aggro = null; return; }
+      if (d.stomp && (u.stompCd -= dt) <= 0 && dist(u, t) <= d.stomp.r) { this.neutralStomp(u, d.stomp); return; }
+      this.tryAttack(u, t, dt);
+      return;
+    }
+    // 回營：走回原位並快速回血，期間仍可被攻擊但不還手
+    if (t || away > 0.6) {
+      u.aggro = null; u.resetting = true;
+      u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.25 * dt);
+      if (this.moveToward(u, home, dt * 1.4, 0.3)) { u.resetting = false; u.dmgBy = {}; }
+      return;
+    }
+    u.resetting = false;
+    if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.05 * dt);
+  }
+  neutralStomp(u, st) {
+    u.stompCd = st.cd; u.anim = 0.6;
+    this.events.push({ type: 'fx', fx: 'warn', x: u.x, z: u.z, r: st.r, el: 'thunder', t: 0.55 });
+    this.pending.push({ t: 0.55, fn: () => {
+      if (!u.alive) return;
+      for (const e of this.units) {
+        if (!e.alive || e.type !== 'hero' || d2(e, u) > (st.r + e.r) ** 2) continue;
+        this.damage(u, e, st.dmg * (1 + JUNGLE.scalePerMin * this.time / 60), 'skill');
+        if (e.alive) { e.st.stun = Math.max(e.st.stun, st.stun); this.events.push({ type: 'fx', fx: 'stun', x: e.x, z: e.z, follow: e.id, t: st.stun }); }
+      }
+      this.events.push({ type: 'fx', fx: 'burst', x: u.x, z: u.z, r: st.r, el: 'thunder', shake: true });
+    } });
+  }
+  killNeutral(u, src) {
+    const d = NEUTRALS[u.kind];
+    // 最後一擊的武將（被持續傷害或其他來源打死時，找最近對牠出手的武將）
+    let killer = src && src.type === 'hero' ? src : null;
+    if (!killer) { let bt = this.time - 8; for (const [id, t] of Object.entries(u.dmgBy)) if (t > bt) { const h = this.unitById(+id); if (h && h.type === 'hero') { killer = h; bt = t; } } }
+    this.events.push({ type: 'death', unit: u.id, utype: 'neutral', kind: u.kind, x: u.x, z: u.z, team: NEUTRAL, epic: u.epic });
+    if (!killer) return;
+    const team = killer.team;
+    if (u.epic) {
+      const B = JUNGLE.buffs.kui;
+      for (const h of this.units) if (h.type === 'hero' && h.team === team) {
+        h.gold += JUNGLE.kuiGold; this.giveXp(h, JUNGLE.kuiXp);
+        if (h.alive) this.giveJungleBuff(h, 'kui');
+      }
+      this.events.push({ type: 'jungle', kind: 'kui', team, killer: killer.name, isPlayerTeam: team === this.player.team, x: u.x, z: u.z, name: B.name });
+      return;
+    }
+    killer.gold += d.gold;
+    const near = this.heroesNear(u, team, GAME.xpRange);
+    for (const h of near) this.giveXp(h, d.xp * (near.length > 1 ? 0.7 : 1));
+    if (d.buff) {
+      this.giveJungleBuff(killer, d.buff);
+      this.events.push({ type: 'jungle', kind: d.buff, team, killer: killer.name, unit: killer.id, isPlayer: killer.isPlayer, x: u.x, z: u.z, name: JUNGLE.buffs[d.buff].name });
+    }
+  }
+  giveJungleBuff(h, key) {
+    const B = JUNGLE.buffs[key];
+    h.buffs = h.buffs.filter((b) => b.jg !== key);
+    this.addBuff(h, { t: B.dur, dur: B.dur, jg: key, ab: B.ab, ls: B.ls, hitSlow: B.hitSlow, cdr: B.cdr, mpr: B.mpr, sp: B.sp, rg: B.rg });
+  }
+
   // ── 商店 ─────────────────────────────────────────
   inShop(h) { return dist(h, MAP.fountains[h.team]) <= GAME.shopRadius || !h.alive; }
   // 合成規劃：背包裡已有的材料（可多層）直接抵價，回傳實付金額與要消耗的格子
@@ -846,6 +961,7 @@ export class Game {
     }
     if (hpR < D.retreat || (h.mp < 60 && hpR < 0.6)) { ai.state = 'recall'; ai.goal = fountain; this.botEscape(h); return; }
     if (dist(h, fountain) < GAME.shopRadius) this.botShop(h);
+    else if (h.gold > 900 && (ai.shopCheck = (ai.shopCheck || 0) + 1) % 8 === 0 && this.botNextBuy(h) && !this.units.some((u) => u.type === 'hero' && u.alive && u.team !== h.team && d2(u, h) < 20 * 20)) { ai.state = 'recall'; ai.goal = fountain; return; }
 
     const enemiesH = this.units.filter((u) => u.type === 'hero' && u.alive && u.team !== h.team && !this.isInvis(u) && d2(u, h) < 13 * 13);
     const alliesH = this.heroesNear(h, h.team, 13).length;
@@ -866,6 +982,7 @@ export class Game {
         const back = this.botLaneBack(h); ai.goal = back; return;
       }
     }
+    if (h.jungler && this.botJungle(h, hpR)) return;
     // 清兵、推塔
     const creep = this.nearestEnemy(h, 10, (e) => e.type === 'melee' || e.type === 'archer');
     if (creep) {
@@ -879,7 +996,7 @@ export class Game {
     const struct = this.nearestEnemy(h, 13, (e) => STRUCT[e.type]);
     if (struct && this.alliedCreepsNear(h, struct, struct.range) > 0) { ai.attack = struct; return; }
     // 沿著兵線走
-    const path = h.team === 0 ? this.lanes[h.lane] : [...this.lanes[h.lane]].reverse();
+    const path = h.team === 0 ? this.lanes[this.botLane(h)] : [...this.lanes[this.botLane(h)]].reverse();
     if (h.laneIdx >= path.length) h.laneIdx = path.length - 1;
     const wp = path[h.laneIdx];
     if (dist(h, wp) < 4 && h.laneIdx < path.length - 1) h.laneIdx++;
@@ -891,17 +1008,53 @@ export class Game {
     ai.goal = next;
   }
 
+  // 夔牛要兩位以上隊友在附近、等級夠高才打；在那裡陣亡過就先別去
+  botEpicOk(h, k, hpR) {
+    if (h.level < 11 || hpR < 0.8 || (h.ai.epicBan || 0) > this.time) return false;
+    return this.heroesNear(k, h.team, 30).length + this.heroesNear(h, h.team, 18).length - 1 >= 2;
+  }
+  botLane(h) { return h.jungler ? (h.gankLane || 'mid') : h.lane; }
+  // 打野：挑最近的活營地（自家野區優先；看到敵方武將在營地附近就換一個），夔牛要等級夠高才去
+  botJungle(h, hpR) {
+    const ai = h.ai, D = this.diff;
+    const enemyNear = (p) => this.units.some((e) => e.type === 'hero' && e.alive && e.team !== h.team && d2(e, p) < 15 * 15);
+    let c = ai.camp && ai.camp.alive && !enemyNear(ai.camp) ? ai.camp : null;
+    if (!c) {
+      let bs = Infinity;
+      for (const k of this.camps) {
+        if (!k.alive || enemyNear(k)) continue;
+        if (k.epic && !this.botEpicOk(h, k, hpR)) continue;
+        const sc = dist(h, k) + (k.side === h.team ? 0 : 35);
+        if (sc < bs) { bs = sc; c = k; }
+      }
+      ai.camp = c;
+    }
+    if (!c) {
+      // 都還沒重生：快重生的自家營地就先去等，否則去支援一路
+      const soon = this.camps.filter((k) => k.side === h.team && k.timer < 15).sort((a, b) => a.timer - b.timer)[0];
+      if (soon && h.level < 6) { ai.goal = dist(h, soon) > 5 ? { x: soon.x, z: soon.z } : null; return true; }
+      if (!h.gankLane || Math.random() < 0.02) h.gankLane = pick(['top', 'mid', 'bot']);
+      return false;
+    }
+    const alive = c.units.filter((u) => u.alive);
+    const m = alive.sort((a, b) => a.hp - b.hp)[0];
+    if (!m) { ai.camp = null; return false; }
+    if (dist(h, c) > 9) { ai.goal = { x: c.x, z: c.z }; return true; }
+    if (h.mp > h.maxMp * 0.35 && Math.random() < D.skill * 0.7 && (alive.length >= 2 || m.maxHp > 1000)) this.botCast(h, m, [], true);
+    ai.attack = m;
+    return true;
+  }
   botRejoin(h) {
-    const path = h.team === 0 ? this.lanes[h.lane] : [...this.lanes[h.lane]].reverse();
+    const path = h.team === 0 ? this.lanes[this.botLane(h)] : [...this.lanes[this.botLane(h)]].reverse();
     h.laneIdx = 0;
     // 傳送到自己這一路最前面的己方箭樓
     if (!(h.tpCd > 0)) {
-      const towers = this.units.filter((u) => u.alive && u.type === 'tower' && u.team === h.team && u.lane === h.lane).sort((a, b) => a.tier - b.tier);
+      const towers = this.units.filter((u) => u.alive && u.type === 'tower' && u.team === h.team && u.lane === this.botLane(h)).sort((a, b) => a.tier - b.tier);
       if (towers[0]) this.startTeleport(h, towers[0].x, towers[0].z);
     }
   }
   botLaneBack(h) {
-    const path = h.team === 0 ? this.lanes[h.lane] : [...this.lanes[h.lane]].reverse();
+    const path = h.team === 0 ? this.lanes[this.botLane(h)] : [...this.lanes[this.botLane(h)]].reverse();
     let best = 0, bd = Infinity;
     path.forEach((p, i) => { const dd = d2(p, h); if (dd < bd) { bd = dd; best = i; } });
     h.laneIdx = Math.max(0, best);
@@ -947,11 +1100,19 @@ export class Game {
   }
 
   botShop(h) {
+    for (let guard = 0; guard < 4; guard++) {
+      const id = this.botNextBuy(h);
+      if (!id || !this.buy(h, id)) return;
+    }
+  }
+  // 下一件買得起的東西（沒有就回 null）
+  botNextBuy(h) {
     // 已有某件（或用它合成出的更高階裝備）就算完成
     const has = (id) => h.items.some((x) => x === id || this.contains(x, id));
-    for (let guard = 0; guard < 4; guard++) {
-      const goal = BUILDS[h.role].find((id) => !has(id));
-      if (!goal) return;
+    {
+      // 出裝完成後：再補還沒有的神兵（有空格才買）
+      const goal = BUILDS[h.role].find((id) => !has(id)) || (h.items.length < INVENTORY_SIZE ? ['zhenguo', 'pojun', 'fan', 'crossbow'].find((id) => !h.items.includes(id)) : null);
+      if (!goal) return null;
       // 由上往下找：買得起就買目標本身，否則挑一件還沒有的材料
       const step = (id) => {
         const plan = this.buyPlan(h, id);
@@ -962,8 +1123,7 @@ export class Game {
         for (const c of need) { const r = step(c); if (r) return r; }
         return null;
       };
-      const id = step(goal);
-      if (!id || !this.buy(h, id)) return;
+      return step(goal);
     }
   }
   contains(id, part) { const it = ITEM_BY_ID[id]; return !!it.from && it.from.some((c) => c === part || this.contains(c, part)); }

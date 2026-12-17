@@ -164,6 +164,20 @@ export class Sfx {
       case 'recallCancel': this.stopRecall(); this.tone('sine', 880, 330, 0.25, 0.08 * v, 0, d); this.noise(0.15, 0.08 * v, 'bandpass', 2000, 500, 0, 3, d); break;
       case 'recallDone': { this.stopRecall(); const dd = this.out(pan, 0.7); this.tone('sine', 400, 2400, 0.25, 0.08 * v, 0, dd); this.partials(1568, [[1, 1], [2, 0.5], [2.76, 0.4], [5.4, 0.2]], 0.06 * v, 1.6, 0.2, dd); this.drum(0.2, 0.3 * v, dd, 1.1); break; }
       case 'combine': { const dd = this.out(pan, 0.6); this.drum(0, 0.3 * v, dd, 1.2); this.partials(880, [[1, 1], [2.0, 0.5], [2.76, 0.4], [5.4, 0.2]], 0.06 * v, 1.5, 0.05, dd); [0, 2, 4, 7].forEach((k, i) => this.pluck(note(10 + k), 0.08 + i * 0.07, 0.1 * v, dd, 9, 1.6)); break; }
+      case 'roar': { // 夔牛吼：低沉鋸齒波下滑＋雷鳴噪音＋銅鑼
+        const dd = this.out(pan, 0.7);
+        this.tone('sawtooth', 120, 45, 1.4, 0.12 * v, 0, dd, 0.08, -20); this.tone('sawtooth', 122, 44, 1.4, 0.1 * v, 0, dd, 0.08, 20);
+        this.noise(1.6, 0.25 * v, 'lowpass', 900, 80, 0, 1, dd, 0.1); this.crackle(0.5, 0.15 * v, 0.2, dd, 50);
+        this.gong(0.1, 0.12 * v, dd, 73); if (opt.big) this.drum(0, 0.5 * v, dd, 0.7);
+        break;
+      }
+      case 'buff': { // 獲得增益：上行琶音＋屬性施放聲
+        const dd = this.out(0, 0.6);
+        [0, 2, 4, 7, 9].forEach((k, i) => this.pluck(note(7 + k), i * 0.05, 0.12, dd, 8, 1.8));
+        this.partials(1175, [[1, 1], [2.76, 0.4], [5.4, 0.2]], 0.05, 1.4, 0.25, dd);
+        this.castSound(el, 0.8 * (EL_CAST[el] || 1), d);
+        break;
+      }
       case 'click': this.tone('triangle', 900, 700, 0.04, 0.05, 0, d); this.pluck(note(12), 0.01, 0.05, d, 10, 0.4); break;
     }
   }

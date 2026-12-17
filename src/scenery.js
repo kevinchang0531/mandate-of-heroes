@@ -1,6 +1,6 @@
 // 戰場地景：地面貼圖、河水、草花樹林、竹林、石燈籠、城牆牌坊樓閣、環境粒子。純裝飾，不影響遊戲規則。
 import * as THREE from 'three';
-import { MAP, GAME } from './config.js';
+import { MAP, GAME, campList } from './config.js';
 import { glowTex, circleTex, additive, waterMaterial } from './fxkit.js';
 
 const S = MAP.size;
@@ -22,6 +22,9 @@ function distToLanes(x, z) {
 }
 const riverDist = (x, z) => Math.abs(x - z) / Math.SQRT2;
 const nearBase = (x, z, r) => MAP.bases.some((b) => Math.hypot(b.x - x, b.z - z) < r);
+const CAMPS = campList();
+const campR = (c) => (c.epic ? 13 : c.kind === 'tiger' || c.kind === 'crane' ? 9 : 7.5);
+const nearCamp = (x, z, pad = 0) => CAMPS.some((c) => Math.hypot(c.x - x, c.z - z) < campR(c) + pad);
 
 export class Scenery {
   constructor(scene, quality = 'high') {
@@ -34,6 +37,7 @@ export class Scenery {
     this.buildLanterns();
     this.buildBases();
     this.buildBridge();
+    this.buildCamps();
     this.buildMountains();
     this.buildAmbient();
   }
@@ -94,6 +98,12 @@ export class Scenery {
       const x = t + off / Math.SQRT2 * -1, z = t + off / Math.SQRT2;
       g.fillStyle = `hsl(35,${10 + Math.random() * 15}%,${45 + Math.random() * 25}%)`;
       g.beginPath(); g.ellipse(P(x), P(z), rand(0.2, 0.6) * U, rand(0.15, 0.45) * U, Math.random() * 3, 0, 7); g.fill();
+    }
+    // 野怪營地的泥土空地
+    for (const c of CAMPS) {
+      const r = campR(c) * U, gr = g.createRadialGradient(P(c.x), P(c.z), 0, P(c.x), P(c.z), r);
+      gr.addColorStop(0, c.epic ? '#4a4a58' : '#6e5a3c'); gr.addColorStop(0.7, c.epic ? '#55556a' : '#7a6546'); gr.addColorStop(1, 'rgba(90,80,50,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(P(c.x), P(c.z), r, 0, 7); g.fill();
     }
     // 石板路
     for (const pts of lanePaths()) {
@@ -181,7 +191,7 @@ export class Scenery {
   // ── 草、花、樹、竹、石 ───────────────────────────
   buildFlora() {
     const spots = (n, ok) => { const out = []; for (let i = 0; i < n * 8 && out.length < n; i++) { const x = rand(-S / 2 - 12, S / 2 + 12), z = rand(-S / 2 - 12, S / 2 + 12); if (ok(x, z)) out.push({ x, z }); } return out; };
-    const open = (x, z, lanePad, riverPad = 11, basePad = 33) => distToLanes(x, z) > lanePad && riverDist(x, z) > riverPad && !nearBase(x, z, basePad) && Math.hypot(x, z) > 15;
+    const open = (x, z, lanePad, riverPad = 11, basePad = 33) => distToLanes(x, z) > lanePad && riverDist(x, z) > riverPad && !nearBase(x, z, basePad) && Math.hypot(x, z) > 15 && !nearCamp(x, z, lanePad > 9 ? 2 : -1);
     // 草叢
     const grass = spots(this.hi ? 5200 : 1600, (x, z) => open(x, z, 5.6, 9.5, 31));
     const gcol = grass.map(() => new THREE.Color().setHSL(rand(0.2, 0.3), rand(0.45, 0.65), rand(0.22, 0.38)));
@@ -232,6 +242,56 @@ export class Scenery {
     const rocks = spots(this.hi ? 220 : 120, (x, z) => open(x, z, 7.5, 10, 31));
     this.inst(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: '#7d786e', flatShading: true, roughness: 1 }),
       rocks.map((p) => { const s = rand(0.5, 1.8); return { ...p, y: s * 0.3, rx: Math.random(), ry: Math.random() * 6, sx: s, sy: s * 0.7, sz: s * rand(0.8, 1.2) }; }));
+  }
+
+  // ── 野怪營地擺設：山賊帳篷與營火、狼穴骨堆、虎巢焦石、青鸞石台、夔牛雷澤石陣 ──
+  buildCamps() {
+    const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true, ...o });
+    const stone = M('#77736a'), wood = M('#5b3a22'), cloth = M('#8a7a5a', { side: THREE.DoubleSide }), bone = M('#e6dcc4');
+    for (const c of CAMPS) {
+      const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
+      const away = Math.atan2(c.x, c.z); // 擺設放在營地後方（遠離地圖中心）
+      const back = (d, a = 0) => [Math.sin(away + a) * d, Math.cos(away + a) * d];
+      if (c.kind === 'bandit') {
+        for (const a of [-0.7, 0.7]) {
+          const [x, z] = back(5.2, a);
+          const tent = new THREE.Mesh(new THREE.ConeGeometry(1.8, 2.4, 4, 1, true), cloth); tent.position.set(x, 1.2, z); tent.rotation.y = away + a; g.add(tent);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.9), wood); pole.position.set(x, 1.45, z); g.add(pole);
+        }
+        const [fx, fz] = back(2.6);
+        for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), stone); st.position.set(fx + Math.cos(a) * 0.6, 0.12, fz + Math.sin(a) * 0.6); g.add(st); }
+        const fire = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 6), additive('#ff8a3a', 0.9)); fire.position.set(fx, 0.5, fz); g.add(fire);
+        const light = new THREE.PointLight('#ff8a3a', this.hi ? 8 : 0, 9); light.position.set(fx, 1.2, fz); g.add(light);
+        this.updaters.push((dt, t) => { const k = 1 + Math.sin(t * 11 + c.x) * 0.2; fire.scale.set(k, 1 + Math.sin(t * 7 + c.z) * 0.25, k); light.intensity = this.hi ? 6 + Math.sin(t * 13) * 2 : 0; });
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.7), M('#a02a1e', { side: THREE.DoubleSide })); const [bx, bz] = back(6.5, 0); flag.position.set(bx + 0.5, 3.1, bz); g.add(flag);
+        const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.5), wood); fp.position.set(bx, 1.75, bz); g.add(fp);
+      } else if (c.kind === 'wolf') {
+        const [x, z] = back(4.8);
+        const den = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), stone); den.position.set(x, -0.2, z); den.scale.y = 0.8; g.add(den);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(1, 12), new THREE.MeshBasicMaterial({ color: '#0a0806' })); hole.position.set(x - Math.sin(away) * 2.3, 0.9, z - Math.cos(away) * 2.3); hole.rotation.y = away + Math.PI; g.add(hole);
+        for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8), bone); b.position.set(rand(-3, 3), 0.08, rand(-3, 3)); b.rotation.set(Math.PI / 2, 0, Math.random() * 3); g.add(b); }
+      } else if (c.kind === 'tiger') {
+        for (let i = 0; i < 5; i++) { const [x, z] = back(5 + rand(-0.5, 1), -1 + i * 0.5); const r = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(0.9, 1.6), 0), M('#3a2a22')); r.position.set(x, 0.5, z); r.rotation.set(Math.random(), Math.random(), 0); g.add(r); }
+        const ember = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), additive('#ff5a1a', 0.35, circleTex)); ember.rotation.x = -Math.PI / 2; ember.position.y = 0.06; g.add(ember);
+        this.updaters.push((dt, t) => { ember.rotation.z = t * 0.2; ember.material.opacity = 0.28 + Math.sin(t * 2) * 0.08; });
+      } else if (c.kind === 'crane') {
+        const plat = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.5, 8), stone); plat.position.y = 0.25; g.add(plat);
+        for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; const p = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 3.2, 6), M('#9a9488')); p.position.set(Math.cos(a) * 4.6, 1.6, Math.sin(a) * 4.6); g.add(p); const orb = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshStandardMaterial({ color: '#46c8ff', emissive: '#46c8ff', emissiveIntensity: 2 })); orb.position.set(Math.cos(a) * 4.6, 3.45, Math.sin(a) * 4.6); g.add(orb); }
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), additive('#46c8ff', 0.4, circleTex)); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.52; g.add(glow);
+        this.updaters.push((dt, t) => { glow.rotation.z = -t * 0.3; });
+      } else if (c.epic) {
+        // 雷澤：一圈刻有雷紋的石柱，中間是發光的雷池
+        for (let i = 0; i < 8; i++) {
+          const a = i / 8 * Math.PI * 2, h = rand(4, 6.5);
+          const p = new THREE.Mesh(new THREE.BoxGeometry(1.1, h, 1.1), M('#4a4e5c')); p.position.set(Math.cos(a) * 12, h / 2, Math.sin(a) * 12); p.rotation.y = -a; g.add(p);
+          const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.6, h * 0.6), additive('#8fd8ff', 0.8)); rune.position.set(Math.cos(a) * 11.4, h / 2, Math.sin(a) * 11.4); rune.rotation.y = -a - Math.PI / 2; g.add(rune);
+        }
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), additive('#6ab8ff', 0.3, circleTex)); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.12; g.add(pool);
+        this.updaters.push((dt, t) => { pool.rotation.z = t * 0.15; pool.material.opacity = 0.22 + (Math.sin(t * 2.7) > 0.9 ? 0.25 : 0) + Math.sin(t) * 0.05; });
+      }
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = this.hi && o.material.type === 'MeshStandardMaterial'; o.receiveShadow = true; } });
+      this.scene.add(g);
+    }
   }
 
   // ── 石燈籠沿著兵線兩側 ───────────────────────────

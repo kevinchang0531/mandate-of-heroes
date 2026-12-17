@@ -9,22 +9,23 @@
   <title>天命群雄 Mandate of Heroes</title>
   <meta name="description" content="原創神話奇幻三國 5v5 瀏覽器對戰：30 位三國人物、三條兵線、電腦與手機都能玩。" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css?v=485319a9" />
+  <link rel="stylesheet" href="style.css?v=5cdfd912" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "./src/audio.js": "./src/audio.js?v=600ba70b",
-        "./src/config.js": "./src/config.js?v=8bd75228",
+        "./src/audio.js": "./src/audio.js?v=cb1a53fd",
+        "./src/config.js": "./src/config.js?v=ce94fcf6",
         "./src/fxkit.js": "./src/fxkit.js?v=298ba31f",
-        "./src/game.js": "./src/game.js?v=9702b1c0",
+        "./src/game.js": "./src/game.js?v=061ca97a",
         "./src/heroes3d.js": "./src/heroes3d.js?v=93ea5b18",
         "./src/main.js": "./src/main.js?v=ac6dcfc4",
-        "./src/render.js": "./src/render.js?v=39c1598a",
-        "./src/scenery.js": "./src/scenery.js?v=aaf08a59",
+        "./src/neutrals3d.js": "./src/neutrals3d.js?v=264ed135",
+        "./src/render.js": "./src/render.js?v=fa719499",
+        "./src/scenery.js": "./src/scenery.js?v=6d8ea549",
         "./src/skillfx.js": "./src/skillfx.js?v=0a21dfe7",
-        "./src/ui.js": "./src/ui.js?v=25b2345f"
+        "./src/ui.js": "./src/ui.js?v=59f83af7"
       }
     }
   </script>
@@ -72,6 +73,7 @@
 
     <div class="bottom">
       <div class="me">
+        <div id="jbuffs" class="jbuffs"></div>
         <div class="portrait"><img id="meImg" alt="" /><span id="meLv" class="lv">1</span></div>
         <div class="bars">
           <div class="bar hp"><i id="hpFill"></i><span id="hpTxt"></span></div>

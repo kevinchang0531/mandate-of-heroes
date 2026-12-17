@@ -375,4 +375,55 @@ export const MAP = {
     { lane: 'bot', tier: 1, x: 18, z: 82 },   { lane: 'bot', tier: 2, x: -36, z: 82 },
   ],
   cores: [{ x: -76, z: 76 }, { x: 76, z: -76 }],
+  // 野怪營地（天命軍這一側；逆命軍那側取 (-x, -z)）。epic 在河道正中、雙方等距，只有一處
+  camps: [
+    { kind: 'bandit', x: -58, z: 2 },  { kind: 'wolf', x: -2, z: 58 },
+    { kind: 'wolf', x: -44, z: 22 },   { kind: 'bandit', x: -22, z: 44 },
+    { kind: 'tiger', x: -54, z: -28 }, { kind: 'crane', x: 28, z: 54 },
+  ],
+  epic: { kind: 'kui', x: -40, z: -40 },
 };
+
+// ── 野怪 ─────────────────────────────────────────
+// 中立單位：不會主動攻擊，被武將打了才還手；被拉離營地太遠（leash）就回營、迅速回滿血
+export const NEUTRALS = {
+  bandit:  { name: '山賊', hp: 300, atk: 11, as: 1.2, range: 1.9, spd: 6, armor: 2, r: 0.7, gold: 30, xp: 34 },
+  chief:   { name: '山賊頭目', hp: 540, atk: 19, as: 1.3, range: 2.1, spd: 6, armor: 4, r: 0.85, gold: 52, xp: 60 },
+  wolf:    { name: '灰狼', hp: 270, atk: 12, as: 1.0, range: 1.8, spd: 7.5, armor: 1, r: 0.75, gold: 28, xp: 32 },
+  alpha:   { name: '狼王', hp: 600, atk: 20, as: 1.1, range: 2.0, spd: 7.5, armor: 3, r: 1.0, gold: 55, xp: 64 },
+  tiger:   { name: '赤焰虎', hp: 1500, atk: 32, as: 1.2, range: 2.4, spd: 7, armor: 6, r: 1.5, gold: 125, xp: 160, buff: 'tiger' },
+  crane:   { name: '青鸞', hp: 1250, atk: 27, as: 1.25, range: 6.5, spd: 7, armor: 3, r: 1.3, gold: 125, xp: 160, buff: 'crane', el: 'wind' },
+  kui:     { name: '夔牛', hp: 5200, atk: 95, as: 1.5, range: 3.2, spd: 6.5, armor: 14, r: 3.0, gold: 0, xp: 0,
+             stomp: { cd: 6, r: 6.5, dmg: 150, stun: 0.9 } },
+};
+// 每種營地的成員與重生時間（秒）
+export const CAMPS = {
+  bandit: { name: '山賊營', units: ['chief', 'bandit', 'bandit'], respawn: 60, first: 25 },
+  wolf:   { name: '狼穴', units: ['alpha', 'wolf', 'wolf'], respawn: 60, first: 25 },
+  tiger:  { name: '赤焰虎巢', units: ['tiger'], respawn: 90, first: 45 },
+  crane:  { name: '青鸞台', units: ['crane'], respawn: 90, first: 45 },
+  kui:    { name: '雷澤', units: ['kui'], respawn: 240, first: 180 },
+};
+export const JUNGLE = {
+  scalePerMin: 0.06,   // 野怪每分鐘成長比例（重生時套用）
+  leash: 15,           // 被拉離營地超過這個距離就回營
+  giveUp: 4,           // 目標持續打不到超過這麼多秒也回營
+  // 擊殺增益（死亡即消失）
+  buffs: {
+    tiger: { name: '虎威', icon: '🐯', color: '#ff6a2a', dur: 90, desc: '攻擊力 +20、吸血 8%、普攻緩速 25%', ab: 20, ls: 0.08, hitSlow: 0.25 },
+    crane: { name: '鸞息', icon: '🪶', color: '#46c8ff', dur: 90, desc: '冷卻縮減 +15%、法力回復 +6/秒', cdr: 0.15, mpr: 6 },
+    kui:   { name: '天命所歸', icon: '⚡', color: '#c48bff', dur: 120, desc: '全隊攻擊 +25、技能傷害 +15%、生命回復 +10/秒', ab: 25, sp: 0.15, rg: 10, team: true },
+  },
+  kuiGold: 200, kuiXp: 320,  // 擊殺夔牛：全隊每人獲得
+};
+
+// 營地清單（含鏡像），scenery、game、ui 共用
+export function campList() {
+  const out = [];
+  MAP.camps.forEach((c, i) => {
+    out.push({ id: `c0_${i}`, kind: c.kind, side: 0, x: c.x, z: c.z });
+    out.push({ id: `c1_${i}`, kind: c.kind, side: 1, x: -c.x, z: -c.z });
+  });
+  out.push({ id: 'epic', kind: MAP.epic.kind, side: -1, x: MAP.epic.x, z: MAP.epic.z, epic: true });
+  return out;
+}

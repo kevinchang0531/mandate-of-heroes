@@ -4,10 +4,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { MAP, GAME, ELEMENTS, KINGDOMS } from './config.js';
+import { MAP, GAME, ELEMENTS, KINGDOMS, NEUTRALS, JUNGLE } from './config.js';
 import { Scenery, makeBanner } from './scenery.js';
 import { glowTex, ringTex, circleTex, additive, spriteMat } from './fxkit.js';
 import { buildHeroModel, buildCreepModel } from './heroes3d.js';
+import { buildNeutralModel } from './neutrals3d.js';
 import { SkillFx, castPose, CAST_DUR } from './skillfx.js';
 
 const TEAM_COL = GAME.teams.map((t) => new THREE.Color(t.color));
@@ -173,6 +174,44 @@ export class Renderer {
     return g;
   }
 
+  makeNeutral(u) {
+    const g = new THREE.Group();
+    let parts, h;
+    if (u.kind === 'bandit' || u.kind === 'chief') {
+      parts = buildCreepModel('melee', new THREE.Color(u.kind === 'chief' ? '#8a2a1e' : '#6b5a44'), this.hi);
+      if (u.kind === 'chief') parts.body.scale.setScalar(1.3);
+      h = u.kind === 'chief' ? 2.6 : 2;
+    } else { const m = buildNeutralModel(u.kind, this.hi); parts = { body: m.body, extra: m.extra }; h = m.h; if (u.epic) { m.body.scale.setScalar(1.3); h *= 1.3; } }
+    g.add(parts.body);
+    g.userData = { ...parts, kind: 'neutral', h };
+    const big = u.epic ? 2 : u.maxHp > 1000 ? 1.4 : 1;
+    this.addBars(g, u, 1.3 * big * (u.epic ? 2 : 1), 0.18 * big, h + 0.5);
+    if (u.epic || NEUTRALS[u.kind].buff || u.kind === 'chief' || u.kind === 'alpha') this.addLabel(g, u, h + 1.2 + (u.epic ? 0.6 : 0));
+    return g;
+  }
+
+  // 身上有野怪增益的武將：對應顏色的光球繞身旋轉
+  jungleOrbs(m, u, dt) {
+    const ud = m.userData;
+    ud.orbs = ud.orbs || {};
+    const has = new Set(u.alive ? u.buffs.filter((b) => b.jg).map((b) => b.jg) : []);
+    for (const k of Object.keys(JUNGLE.buffs)) {
+      let o = ud.orbs[k];
+      if (has.has(k) && !o) {
+        o = ud.orbs[k] = new THREE.Group();
+        const c = new THREE.Color(JUNGLE.buffs[k].color);
+        for (let i = 0; i < 2; i++) { const sp = new THREE.Sprite(spriteMat(c, 0.95)); sp.scale.setScalar(i ? 0.5 : 1.1); o.add(sp); }
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.35, 1.6, 40), additive(c, 0.55, ringTex)); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.1; ring.userData.ring = true; o.add(ring);
+        m.add(o);
+      }
+      if (o) {
+        o.visible = has.has(k);
+        const i = Object.keys(JUNGLE.buffs).indexOf(k), a = (this.clock || 0) * 2.4 + i * 2.1;
+        o.children.forEach((c) => { if (c.isSprite) c.position.set(Math.cos(a) * 1.5, 2.2 + Math.sin((this.clock || 0) * 3 + i) * 0.3, Math.sin(a) * 1.5); });
+      }
+    }
+  }
+
   makeTower(u) {
     const g = new THREE.Group();
     const team = TEAM_COL[u.team];
@@ -216,7 +255,7 @@ export class Renderer {
     const bar = new THREE.Group();
     const bg = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.12, h + 0.12), new THREE.MeshBasicMaterial({ color: '#111', transparent: true, opacity: 0.85, depthTest: false }));
     const isAlly = u.team === this.game.player.team;
-    const col = u.isPlayer ? '#5dde6a' : isAlly ? '#4aa3ff' : '#ff4a4a';
+    const col = u.isPlayer ? '#5dde6a' : isAlly ? '#4aa3ff' : u.team === 2 ? '#ffaa33' : '#ff4a4a';
     const fg = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col, depthTest: false }));
     fg.geometry.translate(w / 2, 0, 0); fg.position.x = -w / 2; fg.position.z = 0.01;
     bg.renderOrder = 10; fg.renderOrder = 11;
@@ -247,15 +286,15 @@ export class Renderer {
     const g = L.cv.getContext('2d'); g.clearRect(0, 0, 256, 64);
     g.font = 'bold 30px "Noto Serif TC", "Microsoft JhengHei", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.85)';
-    const txt = `${u.level}  ${u.name}`;
-    g.strokeText(txt, 128, 32); g.fillStyle = u.team === this.game.player.team ? '#f6e7b8' : '#ffb4b4'; g.fillText(txt, 128, 32);
+    const txt = u.type === 'hero' ? `${u.level}  ${u.name}` : u.name;
+    g.strokeText(txt, 128, 32); g.fillStyle = u.team === 2 ? '#ffd08a' : u.team === this.game.player.team ? '#f6e7b8' : '#ffb4b4'; g.fillText(txt, 128, 32);
     L.tex.needsUpdate = true;
   }
 
   meshFor(u) {
     let m = this.meshes.get(u.id);
     if (!m) {
-      m = u.type === 'hero' ? this.makeHero(u) : u.type === 'tower' ? this.makeTower(u) : u.type === 'core' ? this.makeCore(u) : this.makeCreep(u);
+      m = u.type === 'hero' ? this.makeHero(u) : u.type === 'neutral' ? this.makeNeutral(u) : u.type === 'tower' ? this.makeTower(u) : u.type === 'core' ? this.makeCore(u) : this.makeCreep(u);
       m.position.set(u.x, 0, u.z);
       this.scene.add(m); this.meshes.set(u.id, m);
     }
@@ -385,7 +424,20 @@ export class Renderer {
           this.particles(e.x, e.z, '#ffb060', 70, 4, 1.8, 12, 1.2);
           this.pillarFx(e.x, e.z, 4, c, 1.4, 24);
           this.shake = Math.max(this.shake, e.utype === 'core' ? 1.6 : 0.9);
-        } else this.particles(e.x, e.z, '#d8c8b0', 6, 1, 0.6, 3, 0.5);
+        } else if (e.utype === 'neutral' && e.epic) {
+          const c = new THREE.Color('#8fd8ff');
+          this.boom(e.x, e.z, 9, c, { big: true });
+          this.pillarFx(e.x, e.z, 4, c, 1.6, 28);
+          this.particles(e.x, e.z, '#bfe8ff', 80, 5, 1.8, 12, 1.2);
+          this.shake = Math.max(this.shake, 1.2);
+        } else this.particles(e.x, e.z, e.utype === 'neutral' ? '#e8b070' : '#d8c8b0', e.utype === 'neutral' ? 10 : 6, 1, 0.6, 3, 0.5);
+      } else if (e.type === 'jungle') {
+        const c = new THREE.Color(JUNGLE.buffs[e.kind].color);
+        const hs = e.kind === 'kui' ? this.game.units.filter((u) => u.type === 'hero' && u.alive && u.team === e.team) : [this.unitById(e.unit)].filter(Boolean);
+        for (const h of hs) { this.pillarFx(h.x, h.z, 1.4, c, 1.2, 10); this.circleFx(h.x, h.z, 2.6, c, 1.4, h.id, 3); this.particles(h.x, h.z, c, 24, 0.5, 1.2, 6, 0.6, 1); }
+      } else if (e.type === 'camp' && e.epic) {
+        const c = new THREE.Color('#8fd8ff');
+        this.pillarFx(e.x, e.z, 3, c, 1.4, 30); this.flash(e.x, e.z, c, 150); this.ringFx(e.x, e.z, 9, c, 0.9);
       } else if (e.type === 'combine') {
         const gold = new THREE.Color('#ffd35a');
         this.circleFx(e.x, e.z, 2.6, gold, 1.0, e.unit, 4);
@@ -577,6 +629,7 @@ export class Renderer {
         m.position.z += (u.z - m.position.z) * Math.min(1, dt * 20);
         m.position.y = u.hop || 0;
         this.drawLabel(ud, u);
+        this.jungleOrbs(m, u, dt);
       } else if (u.type === 'tower' || u.type === 'core') {
         if (!u.alive) {
           if (!ud.ruined) { ud.ruined = true; m.traverse((o) => { if (o.isMesh && o.material.color) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.35); o.material.emissiveIntensity = 0; } if (o.isLight) o.intensity = 0; }); m.scale.y = 0.35; ud.bar.visible = false; }
@@ -586,7 +639,8 @@ export class Renderer {
         }
       } else {
         m.visible = true;
-        if (!u.alive) { m.position.y -= dt * 1.5; ud.bar.visible = false; }
+        if (ud.label) this.drawLabel(ud, u);
+        if (!u.alive) { m.position.y -= dt * 1.5; ud.bar.visible = false; if (ud.label && ud.labelSp !== false) { ud.labelSp = false; m.children.forEach((c) => { if (c.isSprite) c.visible = false; }); } }
         else { m.position.x += (u.x - m.position.x) * Math.min(1, dt * 20); m.position.z += (u.z - m.position.z) * Math.min(1, dt * 20); }
       }
       if (u.alive) {
@@ -602,6 +656,7 @@ export class Renderer {
           if (ud.cape) ud.cape.rotation.x = 0.12 + (mv ? 0.35 : 0) + Math.sin(game.time * 3) * 0.05;
           if (ud.extra) ud.extra(game.time + u.id, mv);
           ud.body.rotation.x = 0;
+          if (ud.kind === 'neutral' && u.anim > 0) ud.body.rotation.x = -Math.sin(Math.min(1, u.anim / 0.3) * Math.PI) * (u.epic ? 0.18 : 0.3);
           if (ud.cast) {
             ud.cast.t += dt;
             const k = ud.cast.t / ud.cast.dur;
