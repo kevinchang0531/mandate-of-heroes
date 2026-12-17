@@ -8,6 +8,7 @@ import { MAP, GAME, ELEMENTS, KINGDOMS } from './config.js';
 import { Scenery, makeBanner } from './scenery.js';
 import { glowTex, ringTex, circleTex, additive, spriteMat } from './fxkit.js';
 import { buildHeroModel, buildCreepModel } from './heroes3d.js';
+import { SkillFx, castPose, CAST_DUR } from './skillfx.js';
 
 const TEAM_COL = GAME.teams.map((t) => new THREE.Color(t.color));
 const elCol = (el) => new THREE.Color(ELEMENTS[el] || '#ffffff');
@@ -43,6 +44,8 @@ export class Renderer {
     this.scenery = new Scenery(this.scene, quality);
     this.mapCanvas = this.scenery.mapCanvas;
     this.buildIndicator();
+    this.sfx = new SkillFx(this);
+    this.punch = 0;
     if (this.hi) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -344,14 +347,24 @@ export class Renderer {
         this.pillarFx(e.x, e.z, 1.6, gold, 1.1, 9);
         this.circleFx(e.x, e.z, 3, gold, 1.2, e.unit, 3);
         this.particles(e.x, e.z, gold, 24, 0.4, 1.2, 6, 0.6, 2);
-      } else if (e.type === 'cast' && e.i === 3) {
-        // 大招：腳下大法陣＋光柱＋光源
-        const u = this.unitById(e.unit); if (!u) continue;
+      } else if (e.type === 'cast') {
+        const u = this.unitById(e.unit), um = this.meshes.get(e.unit); if (!u) continue;
+        if (um) { um.userData.cast = { kind: e.kind, t: 0, dur: CAST_DUR[e.kind] || 0.4, ult: e.i === 3 }; this.sfx.handFlare(um, e.el, e.i === 3); }
+        if (e.i !== 3) continue;
+        // 大招：腳下大法陣＋光柱＋光源＋書法字幕
         const c = elCol(e.el);
+        const near = Math.hypot(u.x - me.x, u.z - me.z) < 30;
+        if (e.isPlayer) { this.sfx.ultCutIn(e.name, u.def.name, e.el, true); this.punch = 0.22; }
+        else if (near) this.sfx.ultCutIn(e.name, u.def.name, e.el, false);
+        this.sfx.rays(u.x, u.z, 5, 12, c, 1.1);
+        this.particles(u.x, u.z, c, 40, 0.6, 1.4, 8, 0.8, -1);
         this.circleFx(u.x, u.z, 6, c, 1.4, null, 2.5);
         this.pillarFx(u.x, u.z, 2.2, c, 0.9, 14);
         this.flash(u.x, u.z, c, 120);
         if (Math.hypot(u.x - me.x, u.z - me.z) < 30) this.shake = Math.max(this.shake, 0.35);
+      } else if (e.type === 'attack' && e.utype === 'hero' && e.melee) {
+        const u = this.unitById(e.unit), um = this.meshes.get(e.unit);
+        if (u && um) this.sfx.swing(um, u.def.skills[0].el, u.role === 'tank' || u.role === 'fighter');
       } else if (e.type === 'attack' && (e.utype === 'tower' || e.utype === 'core')) {
         const u = this.unitById(e.unit); if (u) this.flashSprite(u.x, u.type === 'core' ? 8 : 9.4, u.z, 4, TEAM_COL[u.team], 0.25);
       } else if (e.type === 'fx') this.skillFx(e);
@@ -362,8 +375,9 @@ export class Renderer {
     const col = elCol(e.el);
     switch (e.fx) {
       case 'burst':
-        if (e.soft) { this.circleFx(e.x, e.z, e.r, col, 0.9); this.particles(e.x, e.z, col, 20, e.r * 0.3, 1.0, 4, 0.6, -0.5); this.flash(e.x, e.z, col, 40); }
-        else this.boom(e.x, e.z, e.r, col, { big: e.r >= 5 || e.shake });
+        if (e.soft) { this.circleFx(e.x, e.z, e.r, col, 0.9); this.flash(e.x, e.z, col, 40); }
+        else this.boom(e.x, e.z, e.r, col, { big: e.r >= 5 || e.shake, sparks: false });
+        this.sfx.burst(e.x, e.z, e.r, e.el, e.r >= 5 || e.shake, e.soft);
         if (e.shake) this.shake = Math.max(this.shake, 0.5);
         break;
       case 'warn': {
@@ -374,7 +388,11 @@ export class Renderer {
       }
       case 'pulse': this.ringFx(e.x, e.z, e.r, col, 0.45, false, e.follow); break;
       case 'spark': this.flashSprite(e.x, 1.4, e.z, 3, col, 0.2); this.particles(e.x, e.z, col, 10, 0.8, 0.4, 3, 0.5); break;
-      case 'blink':
+      case 'blink': {
+        const near = [...this.meshes.entries()].find(([id]) => { const u = this.unitById(id); return u && u.type === 'hero' && Math.hypot(u.x - e.x, u.z - e.z) < 0.5; });
+        if (near) this.sfx.ghost(near[1], col);
+        this.sfx.vortex(e.x, e.z, 1.8, col, 0.5, false);
+      }
         this.flashSprite(e.x, 1.5, e.z, 5, col, 0.35); this.particles(e.x, e.z, col, 22, 0.5, 0.7, 7, 0.6); this.ringFx(e.x, e.z, 2, col, 0.4); this.flash(e.x, e.z, col, 35);
         break;
       case 'stun': {
@@ -401,6 +419,7 @@ export class Renderer {
         this.addFx(new THREE.Object3D(), e.t + 0.05, () => {
           acc++;
           if (acc % 2 === 0) { this.particles(u.x, u.z, col, 5, 0.3, 0.45, 2, 0.8); this.flashSprite(u.x, 1.4, u.z, 2.6, col, 0.25); }
+          if (acc % 3 === 1) { const um = this.meshes.get(u.id); if (um) this.sfx.ghost(um, col); }
         });
         break;
       }
@@ -521,8 +540,9 @@ export class Renderer {
       }
       if (u.alive) {
         if (ud.body) {
-          const cur = ud.body.rotation.y; let d = u.face - cur; d = Math.atan2(Math.sin(d), Math.cos(d));
-          ud.body.rotation.y = cur + d * Math.min(1, dt * 14);
+          const cur = ud.faceY ?? ud.body.rotation.y; let d = u.face - cur; d = Math.atan2(Math.sin(d), Math.cos(d));
+          ud.faceY = cur + d * Math.min(1, dt * 14);
+          ud.body.rotation.y = ud.faceY;
           const mv = (u.moving = Math.max(0, (u.moving || 0) - dt)) > 0;
           const t = game.time * 11;
           if (ud.legL) { ud.legL.rotation.x = mv ? Math.sin(t) * 0.6 : 0; ud.legR.rotation.x = mv ? -Math.sin(t) * 0.6 : 0; }
@@ -530,6 +550,18 @@ export class Renderer {
           if (ud.arm) ud.arm.rotation.x = u.anim > 0 ? -Math.sin((u.anim / 0.45) * Math.PI) * 1.8 : (mv ? Math.sin(t) * 0.3 : 0);
           if (ud.cape) ud.cape.rotation.x = 0.12 + (mv ? 0.35 : 0) + Math.sin(game.time * 3) * 0.05;
           if (ud.extra) ud.extra(game.time + u.id, mv);
+          ud.body.rotation.x = 0;
+          if (ud.cast) {
+            ud.cast.t += dt;
+            const k = ud.cast.t / ud.cast.dur;
+            if (k >= 1) ud.cast = null;
+            else {
+              const ps = castPose(ud, ud.cast.kind, k, ud.cast.ult);
+              if (ps.arm !== null && ud.arm) ud.arm.rotation.x = ps.arm;
+              if (ps.armL !== null && ud.armL) ud.armL.rotation.x = ps.armL;
+              ud.body.rotation.x = ps.lean; ud.body.rotation.y = ud.faceY + ps.spin; ud.body.position.y += ps.lift;
+            }
+          }
         }
         const ratio = Math.max(0, u.hp / u.maxHp);
         ud.hpBar.scale.x = Math.max(0.001, ratio);
@@ -547,22 +579,14 @@ export class Renderer {
       live.add(p);
       let m = this.projMeshes.get(p);
       if (!m) {
-        const col = elCol(p.el);
-        const size = p.atk ? 0.22 : p.big ? 0.75 : 0.45;
-        m = new THREE.Mesh(new THREE.SphereGeometry(size, 10, 8), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(2.5) }));
-        const glow = new THREE.Sprite(spriteMat(col, 0.9)); glow.scale.setScalar(size * (p.atk ? 5 : 7)); m.add(glow);
-        if (!p.atk) {
-          const tail = new THREE.Mesh(new THREE.ConeGeometry(size * 1.3, size * 8, 10, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-          tail.rotation.x = -Math.PI / 2; tail.position.z = -size * 4; m.add(tail);
-        }
-        m.userData.n = 0;
+        m = this.sfx.projectile(p);
         this.scene.add(m); this.projMeshes.set(p, m);
       }
       m.position.set(p.x, p.y || 1.3, p.z);
       if (p.vx !== undefined) m.rotation.y = Math.atan2(p.vx, p.vz);
-      if (!p.atk && (++m.userData.n % (this.hi ? 2 : 4)) === 0) this.particles(p.x, p.z, m.material.color, 2, 0.15, 0.4, 0.6, p.big ? 0.9 : 0.6, 0, p.y || 1.3);
+      this.sfx.projectileTick(p, m, dt);
     }
-    for (const [p, m] of this.projMeshes) if (!live.has(p)) { this.scene.remove(m); this.projMeshes.delete(p); if (!p.atk) { this.flashSprite(m.position.x, m.position.y, m.position.z, 3, m.material.color, 0.25); this.particles(m.position.x, m.position.z, m.material.color, 10, 0.6, 0.4, 3, 0.6); } else this.flashSprite(m.position.x, m.position.y, m.position.z, 1.4, m.material.color, 0.15); }
+    for (const [p, m] of this.projMeshes) if (!live.has(p)) { this.scene.remove(m); this.projMeshes.delete(p); const pc = elCol(p.el); if (!p.atk) { this.flashSprite(m.position.x, m.position.y, m.position.z, 3.5, pc, 0.3); this.particles(m.position.x, m.position.z, pc, 12, 0.6, 0.45, 3, 0.6, 9, m.position.y); this.ringFx(m.position.x, m.position.z, 1.4, pc, 0.3); } else this.flashSprite(m.position.x, m.position.y, m.position.z, 1.4, pc, 0.15); }
 
     // 持續區域
     const liveZ = new Set();
@@ -581,13 +605,13 @@ export class Renderer {
         this.scene.add(m); this.zoneMeshes.set(z, m);
       }
       m.userData.inner.rotation.z += dt * 1.5;
-      if (Math.random() < dt * 16) this.particles(z.x + (Math.random() - 0.5) * z.r * 1.4, z.z + (Math.random() - 0.5) * z.r * 1.4, m.children[0].material.color, 4, 0.3, 0.9, 3, 0.7, -0.5, 0.3);
+      this.sfx.zoneTick(z, dt);
     }
     for (const [z, m] of this.zoneMeshes) if (!liveZ.has(z)) { this.scene.remove(m); this.zoneMeshes.delete(z); }
 
     // 特效
     for (const f of this.fx) { f.t += dt; const k = Math.min(1, f.t / f.life); f.update && f.update(f, k); }
-    this.fx = this.fx.filter((f) => { if (f.t >= f.life) { this.scene.remove(f.obj); f.obj.traverse?.((o) => { o.geometry?.dispose(); }); return false; } return true; });
+    this.fx = this.fx.filter((f) => { if (f.t >= f.life) { this.scene.remove(f.obj); if (!f.obj.userData.noDispose) f.obj.traverse?.((o) => { o.geometry?.dispose(); }); return false; } return true; });
     if (this.clickMark.material.opacity > 0) { this.clickMark.material.opacity -= dt * 2.5; this.clickMark.scale.multiplyScalar(1 - dt * 1.5); }
     this.clock = (this.clock || 0) + dt;
     this.scenery.update(dt, this.clock, this.camTarget);
@@ -596,7 +620,8 @@ export class Renderer {
     // 鏡頭跟隨
     const focus = this.cameraFocus || me;
     this.camTarget.lerp(new THREE.Vector3(focus.x, 0, focus.z), Math.min(1, dt * 6));
-    const zoom = this.zoom * (this.portrait ? 1.35 : 1);
+    this.punch = Math.max(0, this.punch - dt * 0.5);
+    const zoom = this.zoom * (this.portrait ? 1.35 : 1) * (1 - Math.sin(Math.min(1, this.punch / 0.22) * Math.PI) * 0.18);
     const off = new THREE.Vector3(0, 40 * zoom, 27 * zoom);
     this.camera.position.copy(this.camTarget).add(off);
     if (this.shake > 0) { this.camera.position.x += (Math.random() - 0.5) * this.shake; this.camera.position.y += (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - dt * 2); }
