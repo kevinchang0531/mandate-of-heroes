@@ -1,9 +1,10 @@
 // 進入點：選將 → 開局 → 遊戲迴圈 → 結算
 import { Game } from './game.js';
 import { Renderer } from './render.js';
-import { SelectScreen, Hud, helpHtml } from './ui.js';
+import { SelectScreen, Hud, helpHtml, RecordPanel, endHtml } from './ui.js';
+import { Record } from './record.js';
 import { Sfx } from './audio.js';
-import { GAME } from './config.js';
+import { GAME, ITEMS } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const sfx = new Sfx();
@@ -15,8 +16,12 @@ const quality = localStorage.getItem('moh-quality') || (lowSpec ? 'low' : 'high'
 
 function hasWebGL() { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } }
 
+const record = new Record();
+const abandoned = record.settleAbandoned(); // 上次對局沒打完（關掉或重新整理）→ 記一場逃跑
+const recordPanel = new RecordPanel(record);
 const select = new SelectScreen((heroId, diff) => { sfx.unlock(); sfx.play('click'); start(heroId, diff); });
 $('loading').classList.add('hidden');
+recordPanel.refreshBadge(abandoned ? `上一場未打完，記為逃跑 ${abandoned.delta} 分` : '');
 if (!hasWebGL()) $('nowebgl').classList.remove('hidden');
 
 function start(heroId, diff) {
@@ -24,6 +29,7 @@ function start(heroId, diff) {
   select.hide();
   $('end').classList.add('hidden');
   game = new Game({ playerHero: heroId, difficulty: diff });
+  record.begin(heroId, diff);
   if (!renderer) renderer = new Renderer($('view'), game, { quality });
   else resetRenderer();
   renderer.game = game;
@@ -31,7 +37,7 @@ function start(heroId, diff) {
   paused = false; $('menu').classList.add('hidden');
   last = performance.now(); acc = 0;
   raf = requestAnimationFrame(loop);
-  window.__game = game; window.__renderer = renderer; window.__sfx = sfx; // 方便除錯
+  window.__game = game; window.__renderer = renderer; window.__sfx = sfx; window.__record = record; // 方便除錯
 }
 
 function resetRenderer() {
@@ -66,6 +72,7 @@ function finish() {
   game.ended = true;
   const win = game.winner === game.player.team;
   sfx.play(win ? 'win' : 'lose');
+  const res = settle(win, false);
   const destroyed = game.units.find((u) => u.type === 'core' && !u.alive);
   if (destroyed) renderer.cameraFocus = destroyed;
   setTimeout(() => {
@@ -73,9 +80,17 @@ function finish() {
     $('endTitle').textContent = win ? '勝利' : '敗北';
     $('endTitle').className = win ? '' : 'lose';
     $('endSub').textContent = `${win ? '天命所歸' : '帥鼎已傾'}・${GAME.teams[0].name} ${game.score[0]} : ${game.score[1]} ${GAME.teams[1].name}・${fmt(game.time)}`;
-    $('endStats').innerHTML = `<p>${p.name}　${p.level} 級　擊殺 ${p.kills}　陣亡 ${p.deaths}　助攻 ${p.assists}</p>`;
+    $('endStats').innerHTML = endHtml(res, p);
     $('end').classList.remove('hidden');
+    recordPanel.animateEnd(res, sfx);
   }, 2500);
+}
+// 把這場寫進戰績並算積分
+function settle(win, quit) {
+  const p = game.player;
+  const cost = Object.fromEntries(ITEMS.map((i) => [i.id, i.cost]));
+  return record.finish({ hero: p.def.id, diff: game.diffKey, win, quit, k: p.kills, d: p.deaths, a: p.assists, level: p.level, cs: p.cs || 0,
+    heroDmg: p.heroDmg || 0, gold: p.gold + p.items.reduce((s, id) => s + cost[id], 0), dur: game.time, score: [...game.score], items: [...p.items] });
 }
 const fmt = (t) => `${Math.floor(t / 60)} 分 ${Math.floor(t % 60)} 秒`;
 
@@ -92,6 +107,13 @@ $('soundBtn').onclick = () => { sfx.setMuted(!sfx.muted); setPause(true); };
 $('musicBtn').onclick = () => { sfx.setMusic(!sfx.musicOn); setPause(true); };
 $('qualityBtn').onclick = () => { localStorage.setItem('moh-quality', quality === 'high' ? 'low' : 'high'); location.reload(); };
 $('helpBtn').onclick = () => { const h = $('help'); h.innerHTML = helpHtml(hud && hud.touch); h.classList.toggle('hidden'); };
-$('quitBtn').onclick = () => { setPause(false); stop(); renderer.cameraFocus = null; select.show(); };
-$('againBtn').onclick = () => { renderer.cameraFocus = null; $('end').classList.add('hidden'); stop(); select.show(); };
+$('quitBtn').onclick = () => {
+  let note = '';
+  if (game && game.winner === null && !game.ended) {
+    if (!confirm('對局還沒結束，現在離開會記為逃跑（算敗場並額外扣分）。確定要離開嗎？')) return;
+    game.ended = true; note = `逃跑：${settle(false, true).delta} 分`;
+  }
+  setPause(false); stop(); renderer.cameraFocus = null; select.show(); recordPanel.refreshBadge(note);
+};
+$('againBtn').onclick = () => { renderer.cameraFocus = null; $('end').classList.add('hidden'); stop(); select.show(); recordPanel.refreshBadge(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && game && hud && game.winner === null) setPause(true); });

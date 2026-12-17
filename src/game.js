@@ -188,6 +188,7 @@ export class Game {
       if (b.shieldLeft > 0) { const a = Math.min(b.shieldLeft, dmg); b.shieldLeft -= a; dmg -= a; if (dmg <= 0) break; }
     }
     tgt.hp -= dmg;
+    if (src && src.type === 'hero' && tgt.type === 'hero') src.heroDmg = (src.heroDmg || 0) + Math.min(dmg, tgt.hp + dmg);
     if (src && src.type === 'hero' && kind === 'phys') {
       const ls = (src.lsItem || 0) + this.buffSum(src, 'ls');
       if (ls > 0) src.hp = Math.min(src.maxHp, src.hp + dmg * ls);
@@ -218,7 +219,7 @@ export class Game {
     const enemy = 1 - u.team;
     let killer = src && src.type === 'hero' ? src : null;
     if (u.type === 'melee' || u.type === 'archer') {
-      if (killer) killer.gold += u.type === 'melee' ? REWARD.meleeGold : REWARD.archerGold;
+      if (killer) { killer.gold += u.type === 'melee' ? REWARD.meleeGold : REWARD.archerGold; killer.cs = (killer.cs || 0) + 1; }
       const near = this.heroesNear(u, enemy, GAME.xpRange);
       for (const h of near) this.giveXp(h, (u.type === 'melee' ? REWARD.meleeXp : REWARD.archerXp) * (near.length > 1 ? 0.7 : 1));
     } else if (u.type === 'hero') {
@@ -865,7 +866,7 @@ export class Game {
       this.events.push({ type: 'jungle', kind: 'kui', team, killer: killer.name, isPlayerTeam: team === this.player.team, x: u.x, z: u.z, name: B.name });
       return;
     }
-    killer.gold += d.gold;
+    killer.gold += d.gold; killer.cs = (killer.cs || 0) + 1;
     const near = this.heroesNear(u, team, GAME.xpRange);
     for (const h of near) this.giveXp(h, d.xp * (near.length > 1 ? 0.7 : 1));
     if (d.buff) {

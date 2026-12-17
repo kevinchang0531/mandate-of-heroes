@@ -1,5 +1,6 @@
 // 介面：選將畫面、HUD、商店、小地圖、滑鼠鍵盤與觸控操作。
 import { GAME, HEROES, ROLES, ITEMS, KINGDOMS, ELEMENTS, MAP, DIFFICULTY, XP_TABLE, UNITS, JUNGLE, CAMPS } from './config.js';
+import { RANKS, RANKED, rankOf } from './record.js';
 
 const $ = (id) => document.getElementById(id);
 const KEYS = ['Q', 'W', 'E', 'R'];
@@ -699,4 +700,85 @@ export function helpHtml(touch) {
   return touch
     ? `<table><tr><td>移動</td><td>拖曳左下角搖桿</td></tr><tr><td>攻擊</td><td>點「攻」自動鎖定最近的敵人</td></tr><tr><td>技能</td><td>點一下自動瞄準；拖曳可以手動瞄準方向</td></tr><tr><td>回城</td><td>點「回城」，站著引導 5 秒傳回泉水；移動、攻擊、施法或受傷會打斷</td></tr><tr><td>傳送</td><td>點「傳送」再點小地圖上的己方箭樓或帥鼎，引導 3.5 秒後傳過去（冷卻 50 秒）</td></tr><tr><td>打野</td><td>兩路之間的樹林裡有野怪營地，點野怪攻擊；打赤焰虎得「虎威」、打青鸞得「鸞息」，河道雷澤的夔牛讓全隊獲得「天命所歸」</td></tr><tr><td>商店</td><td>點「商店」或金錢（在泉水附近才能買）；進階裝備可用材料合成，只需補差價</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。</p>`
     : `<table><tr><td>移動</td><td>右鍵點地面（按住可持續移動）</td></tr><tr><td>攻擊</td><td>右鍵點敵人</td></tr><tr><td>技能</td><td>按住 Q W E R 瞄準，放開施放；右鍵取消</td></tr><tr><td>回城</td><td>B：站著引導 5 秒傳回泉水，移動、攻擊、施法或受傷會打斷；再按一次取消</td></tr><tr><td>傳送</td><td>T 後點小地圖（或 Alt＋點小地圖）：傳到最近的己方箭樓或帥鼎，引導 3.5 秒、冷卻 50 秒</td></tr><tr><td>打野</td><td>右鍵點野怪攻擊。山賊營、狼穴給金錢經驗；赤焰虎給「虎威」（攻擊、吸血、緩速）、青鸞給「鸞息」（冷卻、回魔）；3 分鐘後河道雷澤出現夔牛，擊殺後全隊獲得「天命所歸」。野怪被拉太遠會回營補滿血</td></tr><tr><td>商店</td><td>P 或點金錢；商店開著時按 1～9、0、-、= 直接購買；背包裡的材料會自動合成成進階裝備，只需補差價</td></tr><tr><td>戰況</td><td>按住 Tab</td></tr><tr><td>停止</td><td>S</td></tr><tr><td>縮放</td><td>滑鼠滾輪</td></tr><tr><td>暫停</td><td>Esc</td></tr></table><p>推倒三路箭樓後，打爆敵方帥鼎即獲勝。外箭樓倒了內箭樓才能被攻擊；任一路內箭樓倒了，帥鼎才會失去保護。小地圖可以點擊移動。</p>`;
+}
+
+// ── 排位積分與戰績 ─────────────────────────────────
+const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
+const rankProgress = (pts) => { const r = rankOf(pts); return r.next ? (pts - r.min) / (r.next.min - r.min) : 1; };
+const heroName = (id) => (HEROES.find((h) => h.id === id) || { name: id }).name;
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fmtDate = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+// 結算畫面內容（積分變化、官階、本場數據）
+export function endHtml(res, p) {
+  const r = res.rankAfter, e = res.entry;
+  const items = e.items.map((id) => `<span title="${ITEM_BY_ID[id].name}">${ITEM_BY_ID[id].icon}</span>`).join('');
+  return `<div class="end-rank" style="--rc:${r.color}">
+      <div class="rk-badge"><span id="endRankName">${res.rankBefore.name}</span></div>
+      <div class="rk-pts"><b id="endPts">${res.before}</b> 分 <span class="delta ${res.delta >= 0 ? 'up' : 'down'}">${sign(res.delta)}</span></div>
+      <div class="rk-bar"><i id="endBar" style="width:${rankProgress(res.before) * 100}%"></i></div>
+      <div class="rk-next">${r.next ? `距離「${r.next.name}」還差 ${r.next.min - res.after} 分` : '已達最高官階'}${res.up ? `・晉升保護 ${res.protect} 場` : ''}</div>
+      <div id="endRankUp" class="rk-up hidden">${res.up ? `晉升為「${r.name}」！` : res.down ? `降為「${r.name}」` : ''}</div>
+      <ul class="rk-parts">${res.parts.map(([n, v]) => `<li><span>${n}</span><b class="${v >= 0 ? 'up' : 'down'}">${sign(v)}</b></li>`).join('')}</ul>
+    </div>
+    <div class="end-grid">
+      <div><small>武將</small><b>${p.name}</b></div><div><small>等級</small><b>${e.level}</b></div>
+      <div><small>擊殺／陣亡／助攻</small><b>${e.k} / ${e.d} / ${e.a}</b></div><div><small>補刀（含野怪）</small><b>${e.cs}</b></div>
+      <div><small>對武將傷害</small><b>${e.heroDmg.toLocaleString()}</b></div><div><small>經濟（金錢＋裝備）</small><b>${e.gold.toLocaleString()}</b></div>
+      <div class="wide"><small>裝備</small><b class="end-items">${items || '—'}</b></div>
+    </div>`;
+}
+
+export class RecordPanel {
+  constructor(record) {
+    this.rec = record;
+    $('rankBtn').onclick = () => { this.render(); $('record').classList.remove('hidden'); };
+    $('recordClose').onclick = () => $('record').classList.add('hidden');
+  }
+  refreshBadge(note = '') {
+    const r = rankOf(this.rec.pts);
+    $('rankBtn').style.setProperty('--rc', r.color);
+    $('rankBtn').innerHTML = `<i></i><span>${r.name}</span><b>${this.rec.pts} 分</b><em>戰績</em>`;
+    $('rankNote').textContent = note;
+  }
+  // 結算畫面：分數從舊值數到新值、進度條跟著跑，晉升時亮起
+  animateEnd(res, sfx) {
+    const t0 = performance.now(), D = 1400;
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / D), e = 1 - (1 - k) ** 3;
+      const v = Math.round(res.before + (res.after - res.before) * e);
+      const el = $('endPts'); if (!el) return;
+      el.textContent = v;
+      $('endBar').style.width = `${rankProgress(v) * 100}%`;
+      $('endRankName').textContent = rankOf(v).name;
+      if (k < 1) requestAnimationFrame(tick);
+      else if (res.up || res.down) { $('endRankUp').classList.remove('hidden'); if (res.up) { sfx.play('level'); $('end').querySelector('.end-rank').classList.add('promoted'); } }
+    };
+    requestAnimationFrame(tick);
+  }
+  render() {
+    const R = this.rec, st = R.stats(), r = rankOf(R.pts);
+    const ladder = RANKS.map((k, i) => `<li class="${i === r.i ? 'on' : i < r.i ? 'past' : ''}" style="--rc:${k.color}"><span>${k.name}</span><small>${k.min}</small></li>`).join('');
+    const heroes = st.heroes.slice(0, 8).map((s) => `<tr><td class="hn"><img src="${portraitUrl(s.hero)}" alt="">${s.name}</td><td>${s.n}</td><td>${Math.round(s.w / s.n * 100)}%</td><td>${(s.k / s.n).toFixed(1)} / ${(s.d / s.n).toFixed(1)} / ${(s.a / s.n).toFixed(1)}</td></tr>`).join('');
+    const games = R.games.slice(0, 30).map((g) => `<tr class="${g.quit ? 'q' : g.win ? 'w' : 'l'}"><td>${fmtDate(g.t)}</td><td class="hn"><img src="${portraitUrl(g.hero)}" alt="">${heroName(g.hero)}</td>
+      <td class="res">${g.quit ? '逃跑' : g.win ? '勝' : '敗'}</td><td>${DIFFICULTY[g.diff] ? DIFFICULTY[g.diff].name : ''}</td><td>${g.quit ? '—' : `${g.k}/${g.d}/${g.a}`}</td><td>${g.quit ? '—' : fmtDur(g.dur)}</td>
+      <td class="${g.delta >= 0 ? 'up' : 'down'}">${sign(g.delta)}</td><td>${g.pts}</td></tr>`).join('');
+    $('recordBody').innerHTML = `
+      <div class="rec-top" style="--rc:${r.color}">
+        <div class="rec-rank"><span>${r.name}</span><b>${R.pts} 分</b>
+          <div class="rk-bar"><i style="width:${rankProgress(R.pts) * 100}%"></i></div>
+          <small>${r.next ? `距離「${r.next.name}」還差 ${r.next.min - R.pts} 分` : '已達最高官階'}</small></div>
+        <div class="rec-sum">
+          <div><small>場數</small><b>${st.n}</b></div><div><small>勝率</small><b>${st.n ? Math.round(st.rate * 100) + '%' : '—'}</b></div>
+          <div><small>最高積分</small><b>${st.peak}</b></div><div><small>目前連勝</small><b>${st.streak}</b></div>
+        </div>
+      </div>
+      <ol class="ladder">${ladder}</ol>
+      <p class="rec-rule">勝場 簡單 +${RANKED.win.easy}／普通 +${RANKED.win.normal}／困難 +${RANKED.win.hard}；敗場 簡單 −${RANKED.lose.easy}／普通 −${RANKED.lose.normal}／困難 −${RANKED.lose.hard}。個人表現（擊殺、助攻、陣亡）另外加減，${RANKED.streakFrom} 連勝起每場多 +${RANKED.streakBonus}。升階後 ${RANKED.protect} 場內輸了不會掉階。中途離開算逃跑，再扣 ${RANKED.quit} 分。紀錄只存在這台裝置的瀏覽器裡。</p>
+      ${st.n ? `<h3>常用武將</h3><table class="rec-table"><tr><th>武將</th><th>場數</th><th>勝率</th><th>平均 K / D / A</th></tr>${heroes}</table>
+      <h3>最近 ${Math.min(30, R.games.length)} 場</h3><div class="rec-scroll"><table class="rec-table"><tr><th>時間</th><th>武將</th><th>結果</th><th>難度</th><th>K/D/A</th><th>時長</th><th>積分</th><th>累計</th></tr>${games}</table></div>
+      <button id="recClear" class="btn rec-clear">清除所有戰績</button>` : '<p class="rec-empty">還沒有任何戰績，出陣打一場吧！</p>'}`;
+    const c = $('recClear');
+    if (c) c.onclick = () => { if (confirm('確定要清除所有戰績與積分嗎？清除後無法復原。')) { R.clear(); this.render(); this.refreshBadge(); } };
+  }
 }
