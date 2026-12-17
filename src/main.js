@@ -10,6 +10,8 @@ const sfx = new Sfx();
 let game = null, renderer = null, hud = null, paused = false, raf = 0, last = 0, acc = 0;
 const STEP = 1 / 30;
 const lowSpec = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4;
+// 畫質：localStorage moh-quality = high / low；沒設定時依裝置自動判斷
+const quality = localStorage.getItem('moh-quality') || (lowSpec ? 'low' : 'high');
 
 function hasWebGL() { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } }
 
@@ -22,14 +24,14 @@ function start(heroId, diff) {
   select.hide();
   $('end').classList.add('hidden');
   game = new Game({ playerHero: heroId, difficulty: diff });
-  if (!renderer) renderer = new Renderer($('view'), game, { lowSpec });
+  if (!renderer) renderer = new Renderer($('view'), game, { quality });
   else resetRenderer();
   renderer.game = game;
   hud = new Hud(game, renderer, sfx, { pause: setPause, paused: () => paused });
   paused = false; $('menu').classList.add('hidden');
   last = performance.now(); acc = 0;
   raf = requestAnimationFrame(loop);
-  window.__game = game; // 方便除錯
+  window.__game = game; window.__renderer = renderer; // 方便除錯
 }
 
 function resetRenderer() {
@@ -83,10 +85,12 @@ function setPause(on) {
   $('help').classList.add('hidden');
   $('soundBtn').textContent = `音效：${sfx.muted ? '關' : '開'}`;
   $('musicBtn').textContent = `音樂：${sfx.musicOn ? '開' : '關'}`;
+  $('qualityBtn').textContent = `畫質：${quality === 'high' ? '華麗' : '流暢'}（切換後重新載入）`;
 }
 $('resumeBtn').onclick = () => setPause(false);
 $('soundBtn').onclick = () => { sfx.setMuted(!sfx.muted); setPause(true); };
 $('musicBtn').onclick = () => { sfx.setMusic(!sfx.musicOn); setPause(true); };
+$('qualityBtn').onclick = () => { localStorage.setItem('moh-quality', quality === 'high' ? 'low' : 'high'); location.reload(); };
 $('helpBtn').onclick = () => { const h = $('help'); h.innerHTML = helpHtml(hud && hud.touch); h.classList.toggle('hidden'); };
 $('quitBtn').onclick = () => { setPause(false); stop(); renderer.cameraFocus = null; select.show(); };
 $('againBtn').onclick = () => { renderer.cameraFocus = null; $('end').classList.add('hidden'); stop(); select.show(); };

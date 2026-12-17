@@ -22,7 +22,7 @@
 遊戲是純靜態網頁，需要網路才能從 CDN 載入 Three.js。在專案資料夾執行：
 
 ```
-python -m http.server 5173
+python tools/devserver.py 5173
 ```
 
 然後打開 http://127.0.0.1:5173/ 。

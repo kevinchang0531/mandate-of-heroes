@@ -117,7 +117,10 @@ node tools/simtest.mjs normal 6
 |---|---|
 | `src/config.js` | 所有數值與資料 |
 | `src/game.js` | 遊戲模擬：單位、戰鬥、技能、兵線、AI（不碰畫面，可在 Node 執行） |
-| `src/render.js` | Three.js 畫面：地圖、模型、特效、血條 |
+| `src/render.js` | Three.js 畫面：單位模型、技能特效、血條、鏡頭、泛光後製 |
+| `src/scenery.js` | 戰場地景：石板路、河水、草花樹竹、石燈籠、城牆牌坊樓閣、螢火蟲與花瓣（依 40×40 格切塊以便剔除） |
+| `src/fxkit.js` | 特效貼圖（光暈、衝擊波、八卦法陣）與河水著色器 |
+| `tools/devserver.py` | 本機開發伺服器（關閉快取） |
 | `src/ui.js` | 選將畫面、HUD、商店、小地圖、滑鼠鍵盤與觸控 |
 | `src/audio.js` | 合成音效與音樂 |
 | `src/main.js` | 進入點與遊戲迴圈（固定 30 Hz 模擬） |
@@ -125,3 +128,10 @@ node tools/simtest.mjs normal 6
 ## 9. 第一版沒有做的
 
 線上多人、帳號、聊天、戰爭迷霧、野區野怪、技能點數分配、離線打包（Three.js 從 CDN 載入）。
+
+## 畫質
+
+- **華麗**（桌機預設）：泛光後製、陰影、全量草花樹木、技能點光源 4 盞。
+- **流暢**（觸控裝置或 4 核以下預設）：無泛光與陰影，植被與粒子減半，點光源 2 盞。
+- 暫停選單可切換，存在 localStorage `moh-quality`，切換後重新載入。
+- 實測（Intel UHD 630、1024×768、華麗）：一幀約 16 ms。
