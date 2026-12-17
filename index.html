@@ -9,7 +9,7 @@
   <title>天命群雄 Mandate of Heroes</title>
   <meta name="description" content="原創神話奇幻三國 5v5 瀏覽器對戰：30 位三國人物、三條兵線、電腦與手機都能玩。" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css?v=916ddb5e" />
+  <link rel="stylesheet" href="style.css?v=51e9f2b2" />
   <script type="importmap">
     {
       "imports": {
@@ -18,15 +18,16 @@
         "./src/audio.js": "./src/audio.js?v=cb1a53fd",
         "./src/config.js": "./src/config.js?v=ce94fcf6",
         "./src/fxkit.js": "./src/fxkit.js?v=298ba31f",
-        "./src/game.js": "./src/game.js?v=8733c18f",
+        "./src/game.js": "./src/game.js?v=610eef1f",
         "./src/heroes3d.js": "./src/heroes3d.js?v=93ea5b18",
-        "./src/main.js": "./src/main.js?v=e5e4753f",
+        "./src/main.js": "./src/main.js?v=8444f3cc",
         "./src/neutrals3d.js": "./src/neutrals3d.js?v=264ed135",
-        "./src/record.js": "./src/record.js?v=a5594f9e",
+        "./src/progress.js": "./src/progress.js?v=2be605e9",
+        "./src/record.js": "./src/record.js?v=753ced2e",
         "./src/render.js": "./src/render.js?v=fa719499",
         "./src/scenery.js": "./src/scenery.js?v=6d8ea549",
         "./src/skillfx.js": "./src/skillfx.js?v=0a21dfe7",
-        "./src/ui.js": "./src/ui.js?v=2ff27554"
+        "./src/ui.js": "./src/ui.js?v=15bde9a5"
       }
     }
   </script>
@@ -52,7 +53,7 @@
       <aside id="detail" class="detail"></aside>
     </div>
     <footer class="select-foot">
-      <div class="rank-wrap"><button id="rankBtn" class="rank-badge" title="排位積分與戰績"></button><span id="rankNote" class="rank-note"></span></div>
+      <div class="rank-wrap"><button id="rankBtn" class="rank-badge" title="排位積分與戰績"></button><button id="questBtn" class="quest-btn" title="每日任務與成就"></button><span id="rankNote" class="rank-note"></span></div>
       <div class="diff">
         <span>電腦難度</span>
         <div id="diffBtns" class="chips"></div>
@@ -142,6 +143,12 @@
     <div id="recordBody"></div>
   </section>
 
+  <!-- 任務與成就 -->
+  <section id="quests" class="panel hidden">
+    <header><h2>任務與成就</h2><button id="questsClose" class="close">✕</button></header>
+    <div id="questsBody"></div>
+  </section>
+
   <!-- 結束 -->
   <section id="end" class="screen hidden">
     <div class="end-box">
@@ -154,6 +161,6 @@
 
   <div id="loading" class="loading">載入中…</div>
   <div id="nowebgl" class="loading hidden">這個瀏覽器不支援 WebGL，請改用新版 Chrome、Edge 或 Safari。</div>
-  <script type="module" src="src/main.js?v=e5e4753f"></script>
+  <script type="module" src="src/main.js?v=8444f3cc"></script>
 </body>
 </html>

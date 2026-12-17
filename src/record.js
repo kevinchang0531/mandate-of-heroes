@@ -91,6 +91,17 @@ export class Record {
     if (rankAfter.i > rankBefore.i) { this.d.protect = R.protect; save(this.d); }
     return { saved, protect: this.d.protect, entry, before, after, delta, parts, rankBefore, rankAfter, up: rankAfter.i > rankBefore.i, down: rankAfter.i < rankBefore.i, streak: this.d.streak };
   }
+  // 額外積分（每日任務獎勵），併入最近一場的紀錄
+  bonus(n) {
+    this.d = load();
+    const r0 = rankOf(this.d.pts).i;
+    this.d.pts += n; this.d.peak = Math.max(this.d.peak, this.d.pts);
+    if (rankOf(this.d.pts).i > r0) this.d.protect = RANKED.protect;
+    const g = this.d.games[0];
+    if (g) { g.bonus = (g.bonus || 0) + n; g.pts = this.d.pts; }
+    save(this.d);
+    return this.d.pts;
+  }
   clear() { localStorage.removeItem(KEY); this.d = load(); }
 
   // 統計：總場數、勝率、最高分、最常用武將

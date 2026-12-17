@@ -1,6 +1,7 @@
 // 介面：選將畫面、HUD、商店、小地圖、滑鼠鍵盤與觸控操作。
 import { GAME, HEROES, ROLES, ITEMS, KINGDOMS, ELEMENTS, MAP, DIFFICULTY, XP_TABLE, UNITS, JUNGLE, CAMPS } from './config.js';
 import { RANKS, RANKED, rankOf } from './record.js';
+import { DAILY } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const KEYS = ['Q', 'W', 'E', 'R'];
@@ -726,20 +727,34 @@ export function endHtml(res, p) {
       <div><small>擊殺／陣亡／助攻</small><b>${e.k} / ${e.d} / ${e.a}</b></div><div><small>補刀（含野怪）</small><b>${e.cs}</b></div>
       <div><small>對武將傷害</small><b>${e.heroDmg.toLocaleString()}</b></div><div><small>經濟（金錢＋裝備）</small><b>${e.gold.toLocaleString()}</b></div>
       <div class="wide"><small>裝備</small><b class="end-items">${items || '—'}</b></div>
-    </div>`;
+    </div>${progressHtml(res.progress)}`;
 }
 
+function progressHtml(pr) {
+  if (!pr || (!pr.quests.length && !pr.ach.length)) return '';
+  const q = pr.quests.map((x) => `<li>📜 完成每日任務「${x.name}」<b class="up">+${x.reward}</b></li>`).join('')
+    + (pr.allBonus ? `<li>🎁 今日任務全部完成<b class="up">+${pr.allBonus}</b></li>` : '');
+  const a = pr.ach.map((x) => `<li class="ach-new"><span class="ai">${x.icon}</span>解鎖成就「${x.name}」<small>${x.desc}</small></li>`).join('');
+  return `<ul class="end-prog">${q}${a}</ul>`;
+}
+const untilMidnight = () => { const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0); const s = Math.round((m - n) / 1000); return `${Math.floor(s / 3600)} 小時 ${Math.floor(s % 3600 / 60)} 分`; };
+
 export class RecordPanel {
-  constructor(record) {
-    this.rec = record;
+  constructor(record, progress) {
+    this.rec = record; this.prog = progress;
+    $('questBtn').onclick = () => { this.renderQuests(); $('quests').classList.remove('hidden'); };
+    $('questsClose').onclick = () => $('quests').classList.add('hidden');
     $('rankBtn').onclick = () => { this.render(); $('record').classList.remove('hidden'); };
     $('recordClose').onclick = () => $('record').classList.add('hidden');
   }
   refreshBadge(note = '') {
     const r = rankOf(this.rec.pts);
     $('rankBtn').style.setProperty('--rc', r.color);
-    $('rankBtn').innerHTML = `<i></i><span>${r.name}</span><b>${this.rec.pts} 分</b><em>戰績</em>`;
+    const t = this.prog.title;
+    $('rankBtn').innerHTML = `<i></i><span>${r.name}</span>${t ? `<small class="title">「${t.name}」</small>` : ''}<b>${this.rec.pts} 分</b><em>戰績</em>`;
     $('rankNote').textContent = note;
+    const D = this.prog.daily(), done = D.quests.filter((q) => q.done).length;
+    $('questBtn').innerHTML = `📜 每日任務 <b>${done}/${D.quests.length}</b>${done < D.quests.length ? '<i class="dot"></i>' : ''}`;
   }
   // 結算畫面：分數從舊值數到新值、進度條跟著跑，晉升時亮起
   animateEnd(res, sfx) {
@@ -755,6 +770,26 @@ export class RecordPanel {
       else if (res.up || res.down) { $('endRankUp').classList.remove('hidden'); if (res.up) { sfx.play('level'); $('end').querySelector('.end-rank').classList.add('promoted'); } }
     };
     requestAnimationFrame(tick);
+  }
+  renderQuests() {
+    const P = this.prog, D = P.daily(), list = P.achList();
+    const n = list.filter((a) => a.unlocked).length, cur = P.title;
+    const qs = D.quests.map((q, i) => `<div class="quest ${q.done ? 'done' : ''}">
+        <div class="qn">${q.done ? '✅' : '📜'} ${P.questName(q)}</div>
+        <div class="qbar"><i style="width:${q.prog / q.need * 100}%"></i></div>
+        <div class="qm"><span>${q.prog.toLocaleString()} / ${q.need.toLocaleString()}</span><b>+${P.questReward(q)} 積分</b>
+          ${!q.done && D.rerolls > 0 ? `<button class="qre" data-i="${i}" title="換一題（今天剩 ${D.rerolls} 次）">換一題</button>` : ''}</div></div>`).join('');
+    const achs = list.map((a) => `<div class="ach ${a.unlocked ? 'on' : ''} ${cur && cur.id === a.id ? 'worn' : ''}">
+        <div class="ai">${a.icon}</div><div class="at"><b>${a.name}</b><small>${a.desc}</small>
+        ${a.unlocked ? `<small class="ad">${new Date(a.unlocked).toLocaleDateString()} 解鎖</small>` : `<div class="qbar"><i style="width:${a.value / a.need * 100}%"></i></div><small class="ad">${a.value.toLocaleString()} / ${a.need.toLocaleString()}</small>`}</div>
+        ${a.unlocked ? `<button class="wear" data-id="${a.id}">${cur && cur.id === a.id ? '卸下稱號' : '設為稱號'}</button>` : ''}</div>`).join('');
+    $('questsBody').innerHTML = `
+      <h3>每日任務 <small>（${untilMidnight()}後更新；全部完成再加 ${DAILY.allBonus} 積分${D.bonus ? '，今天已領取 ✅' : ''}）</small></h3>
+      <div class="quests">${qs}</div>
+      <h3>成就 <small>${n} / ${list.length}・解鎖的成就可以設為稱號，顯示在官階旁邊</small></h3>
+      <div class="achs">${achs}</div>`;
+    for (const b of $('questsBody').querySelectorAll('.qre')) b.onclick = () => { P.reroll(+b.dataset.i); this.renderQuests(); };
+    for (const b of $('questsBody').querySelectorAll('.wear')) b.onclick = () => { P.setTitle(cur && cur.id === b.dataset.id ? null : b.dataset.id); this.renderQuests(); this.refreshBadge($('rankNote').textContent); };
   }
   render() {
     const R = this.rec, st = R.stats(), r = rankOf(R.pts);

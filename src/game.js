@@ -106,7 +106,7 @@ export class Game {
     const f = MAP.fountains[team];
     const h = this.addUnit({ type: 'hero', team, def, role: def.role, name: def.name, isPlayer, x: f.x + rnd(-3, 3), z: f.z + rnd(-3, 3), r: 0.9,
       level: 1, xp: 0, gold: GAME.startGold, items: [], cds: [0, 0, 0, 0], respawn: 0, kills: 0, deaths: 0, assists: 0,
-      lane: ROLE_LANE[def.role], laneIdx: 0, ai: { state: 'lane', think: rnd(0, 0.5), target: null }, dmgBy: {}, hp: 1, mp: 1 });
+      lane: ROLE_LANE[def.role], laneIdx: 0, tally: { towers: 0, tiger: 0, crane: 0, kui: 0, both: false, combines: 0, multi: 0, maxMulti: 0, lastKill: -99, ults: 0, tps: 0 }, ai: { state: 'lane', think: rnd(0, 0.5), target: null }, dmgBy: {}, hp: 1, mp: 1 });
     this.recalc(h, true);
     return h;
   }
@@ -234,7 +234,10 @@ export class Game {
       }
       if (killer || !src || src.team !== NEUTRAL) this.score[enemy]++;
       const bounty = REWARD.heroGold + REWARD.heroGoldPerLevel * u.level;
-      if (killer) { killer.gold += bounty; killer.kills++; }
+      if (killer) {
+        killer.gold += bounty; killer.kills++;
+        const T = killer.tally; T.multi = this.time - T.lastKill <= 10 ? T.multi + 1 : 1; T.lastKill = this.time; T.maxMulti = Math.max(T.maxMulti, T.multi);
+      }
       for (const [id, t] of Object.entries(u.dmgBy)) {
         if (this.time - t > 10) continue;
         const h = this.units.find((x) => x.id === +id);
@@ -245,7 +248,7 @@ export class Game {
       u.dmgBy = {};
       this.events.push({ type: 'kill', killer: killer ? killer.name : src && src.team === NEUTRAL ? src.name : '箭樓', killerTeam: enemy, victim: u.name, victimTeam: u.team, byPlayer: killer === this.player, ofPlayer: u === this.player });
     } else if (u.type === 'tower') {
-      for (const h of this.units) if (h.type === 'hero' && h.team === enemy) h.gold += REWARD.towerTeamGold;
+      for (const h of this.units) if (h.type === 'hero' && h.team === enemy) { h.gold += REWARD.towerTeamGold; if (h.alive && (h === killer || d2(h, u) < 18 * 18)) h.tally.towers++; }
       if (killer) killer.gold += REWARD.towerGold;
       this.events.push({ type: 'tower', team: u.team, lane: u.lane, tier: u.tier });
     } else if (u.type === 'core') {
@@ -386,7 +389,7 @@ export class Game {
       const fx = h.x, fz = h.z;
       h.recall = null;
       h.x = c.dest.x; h.z = c.dest.z;
-      if (c.kind === 'tp') h.tpCd = GAME.tpCd * (1 - (h.cdr || 0) * 0.5);
+      if (c.kind === 'tp') { h.tpCd = GAME.tpCd * (1 - (h.cdr || 0) * 0.5); h.tally.tps++; }
       this.events.push({ type: 'recall', kind: c.kind, state: 'done', unit: h.id, x: h.x, z: h.z, fromX: fx, fromZ: fz, team: h.team, isPlayer: h.isPlayer });
     }
   }
@@ -566,6 +569,7 @@ export class Game {
     h.face = Math.atan2(nx, nz);
     h.anim = 0.45;
     if (s.kind !== 'buff' || !s.inv) this.breakInvis(h);
+    if (i === 3) h.tally.ults++;
     this.events.push({ type: 'cast', unit: h.id, i, kind: s.kind, el: s.el, isPlayer: h.isPlayer, name: s.name, x: h.x, z: h.z });
     return true;
   }
@@ -860,7 +864,7 @@ export class Game {
     if (u.epic) {
       const B = JUNGLE.buffs.kui;
       for (const h of this.units) if (h.type === 'hero' && h.team === team) {
-        h.gold += JUNGLE.kuiGold; this.giveXp(h, JUNGLE.kuiXp);
+        h.gold += JUNGLE.kuiGold; this.giveXp(h, JUNGLE.kuiXp); h.tally.kui++;
         if (h.alive) this.giveJungleBuff(h, 'kui');
       }
       this.events.push({ type: 'jungle', kind: 'kui', team, killer: killer.name, isPlayerTeam: team === this.player.team, x: u.x, z: u.z, name: B.name });
@@ -877,6 +881,8 @@ export class Game {
   giveJungleBuff(h, key) {
     const B = JUNGLE.buffs[key];
     h.buffs = h.buffs.filter((b) => b.jg !== key);
+    if (key !== 'kui') h.tally[key]++;
+    if (h.buffs.some((b) => b.jg && b.jg !== key && b.jg !== 'kui') && key !== 'kui') h.tally.both = true;
     this.addBuff(h, { t: B.dur, dur: B.dur, jg: key, ab: B.ab, ls: B.ls, hitSlow: B.hitSlow, cdr: B.cdr, mpr: B.mpr, sp: B.sp, rg: B.rg });
   }
 
@@ -907,6 +913,7 @@ export class Game {
     h.gold -= plan.cost;
     h.items = h.items.filter((_, i) => !plan.consume.includes(i));
     h.items.push(id); this.recalc(h);
+    if (plan.consume.length) h.tally.combines++;
     if (plan.consume.length) this.events.push({ type: 'combine', unit: h.id, item: id, x: h.x, z: h.z, isPlayer: h.isPlayer });
     this.events.push({ type: 'buy', isPlayer: h.isPlayer, name: it.name });
     return true;

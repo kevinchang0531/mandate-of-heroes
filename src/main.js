@@ -2,7 +2,8 @@
 import { Game } from './game.js';
 import { Renderer } from './render.js';
 import { SelectScreen, Hud, helpHtml, RecordPanel, endHtml } from './ui.js';
-import { Record } from './record.js';
+import { Record, rankOf } from './record.js';
+import { Progress } from './progress.js';
 import { Sfx } from './audio.js';
 import { GAME, ITEMS } from './config.js';
 
@@ -17,8 +18,10 @@ const quality = localStorage.getItem('moh-quality') || (lowSpec ? 'low' : 'high'
 function hasWebGL() { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } }
 
 const record = new Record();
+const progress = new Progress();
 const abandoned = record.settleAbandoned(); // 上次對局沒打完（關掉或重新整理）→ 記一場逃跑
-const recordPanel = new RecordPanel(record);
+if (abandoned) progress.onMatch({ quit: true }, { streak: 0, peak: abandoned.after });
+const recordPanel = new RecordPanel(record, progress);
 const select = new SelectScreen((heroId, diff) => { sfx.unlock(); sfx.play('click'); start(heroId, diff); });
 $('loading').classList.add('hidden');
 recordPanel.refreshBadge(abandoned ? `上一場未打完，記為逃跑 ${abandoned.delta} 分` : '');
@@ -83,14 +86,27 @@ function finish() {
     $('endStats').innerHTML = endHtml(res, p);
     $('end').classList.remove('hidden');
     recordPanel.animateEnd(res, sfx);
+    if (res.progress.ach.length) setTimeout(() => sfx.play('combine', 1), 1600);
   }, 2500);
 }
 // 把這場寫進戰績並算積分
 function settle(win, quit) {
   const p = game.player;
   const cost = Object.fromEntries(ITEMS.map((i) => [i.id, i.cost]));
-  return record.finish({ hero: p.def.id, diff: game.diffKey, win, quit, k: p.kills, d: p.deaths, a: p.assists, level: p.level, cs: p.cs || 0,
-    heroDmg: p.heroDmg || 0, gold: p.gold + p.items.reduce((s, id) => s + cost[id], 0), dur: game.time, score: [...game.score], items: [...p.items] });
+  const m = { hero: p.def.id, role: p.role, diff: game.diffKey, win, quit, k: p.kills, d: p.deaths, a: p.assists, level: p.level, cs: p.cs || 0,
+    heroDmg: p.heroDmg || 0, gold: p.gold + p.items.reduce((s, id) => s + cost[id], 0), dur: game.time, score: [...game.score], items: [...p.items], tally: { ...p.tally } };
+  const res = record.finish(m);
+  // 成就與每日任務；任務獎勵的積分併入這場的積分變化
+  const pr = progress.onMatch(m, { streak: res.streak, peak: res.after });
+  if (pr.bonusPts) {
+    const after = record.bonus(pr.bonusPts);
+    res.parts.push([pr.allBonus ? '每日任務（含全勤獎勵）' : '每日任務', pr.bonusPts]);
+    res.after = after; res.delta = after - res.before; res.rankAfter = rankOf(after);
+    res.up = res.rankAfter.i > res.rankBefore.i; res.down = res.rankAfter.i < res.rankBefore.i;
+    pr.ach.push(...progress.notePeak(after));
+  }
+  res.progress = pr;
+  return res;
 }
 const fmt = (t) => `${Math.floor(t / 60)} 分 ${Math.floor(t % 60)} 秒`;
 
