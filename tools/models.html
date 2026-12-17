@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>武將模型檢視</title>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+<style>html,body{margin:0;height:100%;background:#2a2438;overflow:hidden}canvas{display:block;width:100%;height:100%}#tip{position:fixed;left:8px;top:6px;color:#f0e0b0;font:14px sans-serif}</style>
+</head>
+<body>
+<div id="tip">武將模型檢視：?row=0..4 換一排、拖曳旋轉、滾輪縮放</div>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { HEROES, KINGDOMS, ELEMENTS, GAME } from '../src/config.js';
+import { buildHeroModel, buildCreepModel } from '../src/heroes3d.js';
+
+const q = new URLSearchParams(location.search);
+const row = +(q.get('row') ?? -1);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#3b3346');
+scene.add(new THREE.HemisphereLight('#b9c6ff', '#4a3826', 1.1));
+const sun = new THREE.DirectionalLight('#ffd3a0', 2.6); sun.position.set(-8, 14, 10); sun.castShadow = true; scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#6e685c' })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 200);
+const controls = new OrbitControls(camera, canvas);
+const list = row >= 0 ? HEROES.slice(row * 6, row * 6 + 6) : HEROES;
+const cols = row >= 0 ? 6 : 10;
+const extras = [];
+list.forEach((h, i) => {
+  const u = { def: h, role: h.role, team: i % 2 };
+  const p = buildHeroModel(u, { team: new THREE.Color(GAME.teams[u.team].color), kingdomColor: KINGDOMS[h.kingdom], kingdomName: h.kingdom, glow: new THREE.Color(ELEMENTS[h.skills[0].el] || '#fff'), shadows: true });
+  const s = h.role === 'tank' ? 1.18 : h.role === 'fighter' ? 1.07 : 1;
+  p.body.scale.setScalar(1.12 * s);
+  p.body.position.set((i % cols - (cols - 1) / 2) * 2.6, 0, Math.floor(i / cols) * 3.2);
+  p.body.rotation.y = q.get('back') ? Math.PI : 0.35;
+  scene.add(p.body); extras.push(p);
+});
+if (q.get('creeps')) ['melee', 'archer'].forEach((t, i) => { const c = buildCreepModel(t, new THREE.Color(GAME.teams[i].color), true); c.body.position.set(-3 + i * 2, 0, -3); scene.add(c.body); });
+const rows = Math.ceil(list.length / cols);
+controls.target.set(0, 1.6, (rows - 1) * 1.6);
+camera.position.set(0, 4.5, (rows - 1) * 1.6 + (row >= 0 ? 17 : 30));
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const clock = new THREE.Clock();
+window.__frame = () => { const t = clock.getElapsedTime(); extras.forEach((p) => p.extra(t, false)); controls.update(); renderer.render(scene, camera); };
+renderer.setAnimationLoop(window.__frame);
+</script>
+</body>
+</html>

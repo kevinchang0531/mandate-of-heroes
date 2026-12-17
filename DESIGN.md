@@ -119,6 +119,8 @@ node tools/simtest.mjs normal 6
 | `src/game.js` | 遊戲模擬：單位、戰鬥、技能、兵線、AI（不碰畫面，可在 Node 執行） |
 | `src/render.js` | Three.js 畫面：單位模型、技能特效、血條、鏡頭、泛光後製 |
 | `src/scenery.js` | 戰場地景：石板路、河水、草花樹竹、石燈籠、城牆牌坊樓閣、螢火蟲與花瓣（依 40×40 格切塊以便剔除） |
+| `src/heroes3d.js` | 武將與兵卒 3D 模型：札甲、三層肩甲、頭盔頭飾（每位武將在 `STYLE` 表設定）、鬍鬚、披風國號、長袍交領、背上物件、11 種兵器；同材質靜態網格自動合併 |
+| `tools/models.html` | 武將模型檢視頁（`?row=0..4`、`&back=1` 看背面、`&creeps=1` 看兵卒） |
 | `src/fxkit.js` | 特效貼圖（光暈、衝擊波、八卦法陣）與河水著色器 |
 | `tools/devserver.py` | 本機開發伺服器（關閉快取） |
 | `src/ui.js` | 選將畫面、HUD、商店、小地圖、滑鼠鍵盤與觸控 |

@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MAP, GAME, ELEMENTS, KINGDOMS } from './config.js';
 import { Scenery, makeBanner } from './scenery.js';
 import { glowTex, ringTex, circleTex, additive, spriteMat } from './fxkit.js';
+import { buildHeroModel, buildCreepModel } from './heroes3d.js';
 
 const TEAM_COL = GAME.teams.map((t) => new THREE.Color(t.color));
 const elCol = (el) => new THREE.Color(ELEMENTS[el] || '#ffffff');
@@ -141,82 +142,30 @@ export class Renderer {
   mat(color, opts = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.15, ...opts }); }
 
   makeHero(u) {
-    const g = new THREE.Group(), body = new THREE.Group();
-    const team = TEAM_COL[u.team], main = new THREE.Color(u.def.color), skin = '#e0b48a';
-    const kc = new THREE.Color(KINGDOMS[u.def.kingdom]);
-    const big = u.role === 'tank' ? 1.22 : u.role === 'fighter' ? 1.08 : 1.0;
-    const legM = this.mat('#2a241e');
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.9, 6), legM); legL.position.set(-0.22, 0.45, 0);
-    const legR = legL.clone(); legR.position.x = 0.22;
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 1.05, 8), this.mat(main, { metalness: 0.35 })); torso.position.y = 1.4;
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.6, 8, 1, true), this.mat(kc, { side: THREE.DoubleSide })); skirt.position.y = 0.95; skirt.rotation.x = Math.PI;
-    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.07, 6, 16), this.mat('#c9a44a', { metalness: 0.7 })); belt.position.y = 0.98; belt.rotation.x = Math.PI / 2;
-    const padG = new THREE.SphereGeometry(0.28, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-    const padL = new THREE.Mesh(padG, this.mat(team, { metalness: 0.5 })); padL.position.set(-0.55, 1.85, 0); padL.scale.set(1.2, 0.8, 1.1);
-    const padR = padL.clone(); padR.position.x = 0.55;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), this.mat(skin)); head.position.y = 2.2;
-    const helm = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.45, 8), this.mat(main, { metalness: 0.5 })); helm.position.y = 2.5;
-    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.6, 5), this.mat(team, { emissive: team, emissiveIntensity: 0.4 })); plume.position.y = 2.9;
-    const cape = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.5), this.mat(team, { side: THREE.DoubleSide, emissive: team, emissiveIntensity: 0.08 }));
-    cape.position.set(0, 1.25, -0.42); cape.rotation.x = 0.12;
-    const arm = new THREE.Group(); arm.position.set(0.62, 1.7, 0);
-    const armMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.75, 6), this.mat(main)); armMesh.position.y = -0.3; arm.add(armMesh);
-    const weapon = this.makeWeapon(u.def.weapon, elCol(u.def.skills[0].el)); weapon.position.set(0, -0.65, 0.1); arm.add(weapon);
-    body.add(legL, legR, torso, skirt, belt, padL, padR, head, helm, plume, cape, arm);
-    if (u.role === 'mage' || u.role === 'support') { const robe = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.5, 10, 1, true), this.mat(main, { side: THREE.DoubleSide })); robe.position.y = 0.75; robe.rotation.x = Math.PI; body.add(robe); legL.visible = legR.visible = false; }
-    body.scale.setScalar(1.15 * big);
-    body.traverse((o) => { if (o.isMesh) o.castShadow = !this.lowSpec; });
+    const g = new THREE.Group();
+    const team = TEAM_COL[u.team];
+    const big = u.role === 'tank' ? 1.18 : u.role === 'fighter' ? 1.07 : 1.0;
+    const parts = buildHeroModel(u, {
+      team, kingdomColor: KINGDOMS[u.def.kingdom], kingdomName: u.def.kingdom,
+      glow: elCol(u.def.skills[0].el), shadows: this.hi,
+    });
+    const body = parts.body;
+    body.scale.setScalar(1.12 * big);
     g.add(body);
     // 腳下的陣營光圈
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 32), new THREE.MeshBasicMaterial({ color: u.isPlayer ? '#7dff9a' : team, transparent: true, opacity: u.isPlayer ? 0.9 : 0.6, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; g.add(ring);
-    g.userData = { body, legL, legR, arm, cape, ring, kind: 'hero', h: 3.6 * big };
+    g.userData = { ...parts, ring, kind: 'hero', h: 3.6 * big };
     this.addBars(g, u, 2.4, 0.3, 3.9 * big);
     this.addLabel(g, u, 4.5 * big);
     return g;
   }
 
-  makeWeapon(type, glow) {
-    const g = new THREE.Group();
-    const wood = this.mat('#5a3a22'), steel = this.mat('#cfd6de', { metalness: 0.85, roughness: 0.3 });
-    const glowM = new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 0.9, metalness: 0.6, roughness: 0.3 });
-    const shaft = (len) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, len, 6), wood); return m; };
-    switch (type) {
-      case 'spear': { const s = shaft(3.2); const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.6, 6), glowM); tip.position.y = 1.9; g.add(s, tip); g.rotation.x = 0.25; break; }
-      case 'glaive': case 'halberd': {
-        const s = shaft(3.2); const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.45), glowM); blade.position.set(0, 1.7, 0.18);
-        g.add(s, blade); if (type === 'halberd') { const b2 = blade.clone(); b2.position.z = -0.18; g.add(b2); } g.rotation.x = 0.25; break;
-      }
-      case 'axe': case 'twin': { for (const z of [-0.25, 0.25]) { const s = shaft(1.4); s.position.z = z; const h = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.5), glowM); h.position.set(0, 0.6, z + (z > 0 ? 0.2 : -0.2)); g.add(s, h); } break; }
-      case 'hammer': { const s = shaft(2.0); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.7, 8), glowM); h.rotation.z = Math.PI / 2; h.position.y = 1.0; g.add(s, h); break; }
-      case 'blade': case 'sword': { const hilt = shaft(0.4); const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, type === 'blade' ? 1.4 : 1.2, type === 'blade' ? 0.22 : 0.12), glowM); b.position.y = 0.85; g.add(hilt, b); break; }
-      case 'bow': { const b = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.05, 6, 16, Math.PI), glowM); b.rotation.z = Math.PI / 2; b.position.y = 0.3; g.add(b); break; }
-      case 'throw': { for (let i = 0; i < 3; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.45, 4), glowM); k.position.set(0, 0.2, -0.2 + i * 0.2); g.add(k); } break; }
-      case 'fan': { const f = new THREE.Mesh(new THREE.CircleGeometry(0.55, 12, 0, Math.PI), new THREE.MeshStandardMaterial({ color: '#f4f0e6', emissive: glow, emissiveIntensity: 0.35, side: THREE.DoubleSide })); f.position.y = 0.45; g.add(shaft(0.4), f); break; }
-      case 'staff': default: { const s = shaft(2.6); const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), glowM); orb.position.y = 1.4; g.add(s, orb); }
-    }
-    return g;
-  }
-
   makeCreep(u) {
-    const g = new THREE.Group(), body = new THREE.Group();
-    const team = TEAM_COL[u.team];
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.8, 0.45), this.mat(team.clone().multiplyScalar(0.7)));
-    torso.position.y = 0.95;
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.35), this.mat('#3a3026')); legs.position.y = 0.3;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), this.mat('#d8ae86')); head.position.y = 1.55;
-    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.3, 6), this.mat(team)); hat.position.y = 1.78;
-    body.add(torso, legs, head, hat);
-    const arm = new THREE.Group(); arm.position.set(0.45, 1.2, 0);
-    const w = u.type === 'archer'
-      ? new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.04, 5, 12, Math.PI), this.mat('#6a4a2a'))
-      : new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.12), this.mat('#c9ced4', { metalness: 0.8 }));
-    if (u.type === 'archer') w.rotation.z = Math.PI / 2; else w.position.y = -0.3;
-    arm.add(w); body.add(arm);
-    if (u.type === 'melee') { const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.08, 10), this.mat(team)); shield.rotation.z = Math.PI / 2; shield.position.set(-0.45, 1.0, 0.1); body.add(shield); }
-    body.traverse((o) => { if (o.isMesh) o.castShadow = !this.lowSpec; });
-    g.add(body);
-    g.userData = { body, arm, kind: 'creep', h: 2 };
+    const g = new THREE.Group();
+    const parts = buildCreepModel(u.type, TEAM_COL[u.team], this.hi);
+    g.add(parts.body);
+    g.userData = { ...parts, kind: 'creep', h: 2 };
     this.addBars(g, u, 1.2, 0.16, 2.3);
     return g;
   }
@@ -552,7 +501,7 @@ export class Renderer {
         const invisSelf = u.alive && game.isInvis(u);
         if (ud.invis !== invisSelf) {
           ud.invis = invisSelf;
-          ud.body.traverse((o) => { if (o.isMesh) { o.material.transparent = invisSelf; o.material.opacity = invisSelf ? 0.35 : 1; o.material.needsUpdate = true; } });
+          ud.body.traverse((o) => { if (o.isMesh) { const m = o.material; if (m.userData.base === undefined) m.userData.base = { t: m.transparent, o: m.opacity }; m.transparent = invisSelf || m.userData.base.t; m.opacity = invisSelf ? 0.35 * m.userData.base.o : m.userData.base.o; m.needsUpdate = true; } });
         }
         m.position.x += (u.x - m.position.x) * Math.min(1, dt * 20);
         m.position.z += (u.z - m.position.z) * Math.min(1, dt * 20);
@@ -580,6 +529,7 @@ export class Renderer {
           ud.body.position.y = mv ? Math.abs(Math.sin(t)) * 0.12 : 0;
           if (ud.arm) ud.arm.rotation.x = u.anim > 0 ? -Math.sin((u.anim / 0.45) * Math.PI) * 1.8 : (mv ? Math.sin(t) * 0.3 : 0);
           if (ud.cape) ud.cape.rotation.x = 0.12 + (mv ? 0.35 : 0) + Math.sin(game.time * 3) * 0.05;
+          if (ud.extra) ud.extra(game.time + u.id, mv);
         }
         const ratio = Math.max(0, u.hp / u.maxHp);
         ud.hpBar.scale.x = Math.max(0.001, ratio);
