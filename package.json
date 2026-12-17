@@ -1,0 +1,10 @@
+{
+  "name": "mandate-of-heroes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "天命群雄 Mandate of Heroes — 原創神話奇幻三國瀏覽器 MOBA",
+  "scripts": {
+    "start": "python -m http.server 5173"
+  }
+}

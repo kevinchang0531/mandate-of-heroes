@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#14110d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>天命群雄 Mandate of Heroes</title>
+  <meta name="description" content="原創神話奇幻三國 5v5 瀏覽器對戰：30 位三國人物、三條兵線、電腦與手機都能玩。" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- 選將畫面 -->
+  <section id="select" class="screen">
+    <div class="select-bg"></div>
+    <header class="brand">
+      <h1>天命群雄</h1>
+      <p>Mandate of Heroes · 原創神話奇幻三國 5v5 對戰</p>
+    </header>
+    <div class="select-body">
+      <div class="roster-panel">
+        <div class="filters">
+          <div id="roleFilter" class="chips"></div>
+          <input id="search" type="search" placeholder="搜尋武將名稱或稱號" autocomplete="off" />
+        </div>
+        <div id="roster" class="roster"></div>
+      </div>
+      <aside id="detail" class="detail"></aside>
+    </div>
+    <footer class="select-foot">
+      <div class="diff">
+        <span>電腦難度</span>
+        <div id="diffBtns" class="chips"></div>
+      </div>
+      <button id="startBtn" class="btn primary big">出陣</button>
+    </footer>
+  </section>
+
+  <!-- 戰鬥介面 -->
+  <section id="hud" class="hidden">
+    <div class="topbar">
+      <button id="menuBtn" class="icon-btn" aria-label="暫停">❚❚</button>
+      <div class="score"><span class="t0">天命軍 <b id="s0">0</b></span><span id="clock">00:00</span><span class="t1"><b id="s1">0</b> 逆命軍</span></div>
+      <button id="boardBtn" class="icon-btn" aria-label="戰況">☰</button>
+    </div>
+    <div id="feed" class="feed"></div>
+    <div id="toast" class="toast"></div>
+    <canvas id="minimap" width="220" height="220"></canvas>
+
+    <div class="bottom">
+      <div class="me">
+        <div class="portrait"><img id="meImg" alt="" /><span id="meLv" class="lv">1</span></div>
+        <div class="bars">
+          <div class="bar hp"><i id="hpFill"></i><span id="hpTxt"></span></div>
+          <div class="bar mp"><i id="mpFill"></i><span id="mpTxt"></span></div>
+          <div class="bar xp"><i id="xpFill"></i></div>
+        </div>
+      </div>
+      <div id="skills" class="skills"></div>
+      <div class="side">
+        <div id="items" class="items"></div>
+        <button id="goldBtn" class="gold">🪙 <b id="gold">0</b></button>
+      </div>
+    </div>
+
+    <!-- 觸控操作 -->
+    <div id="touch" class="touch hidden">
+      <div id="stick" class="stick"><div class="knob"></div></div>
+      <div id="tskills" class="tskills"></div>
+      <button id="tAttack" class="tattack">攻</button>
+    </div>
+
+    <div id="tooltip" class="tooltip hidden"></div>
+    <div id="dead" class="dead hidden"><div>陣亡</div><b id="deadT">0</b><small>秒後於本陣復活</small></div>
+  </section>
+
+  <!-- 商店 -->
+  <section id="shop" class="panel hidden">
+    <header><h2>軍需商店</h2><span id="shopHint"></span><button class="close" data-close="shop">✕</button></header>
+    <div id="shopList" class="shop-list"></div>
+    <h3>行囊（點一下以六成價賣出）</h3>
+    <div id="shopInv" class="items big"></div>
+  </section>
+
+  <!-- 戰況 -->
+  <section id="board" class="panel hidden">
+    <header><h2>戰況</h2><button class="close" data-close="board">✕</button></header>
+    <div id="boardBody"></div>
+  </section>
+
+  <!-- 暫停選單 -->
+  <section id="menu" class="panel small hidden">
+    <header><h2>暫停</h2></header>
+    <div class="menu-btns">
+      <button id="resumeBtn" class="btn primary">繼續戰鬥</button>
+      <button id="soundBtn" class="btn">音效：開</button>
+      <button id="musicBtn" class="btn">音樂：開</button>
+      <button id="helpBtn" class="btn">操作說明</button>
+      <button id="quitBtn" class="btn">回選將畫面</button>
+    </div>
+    <div id="help" class="help hidden"></div>
+  </section>
+
+  <!-- 結束 -->
+  <section id="end" class="screen hidden">
+    <div class="end-box">
+      <h1 id="endTitle">勝利</h1>
+      <p id="endSub"></p>
+      <div id="endStats"></div>
+      <button id="againBtn" class="btn primary big">再戰一場</button>
+    </div>
+  </section>
+
+  <div id="loading" class="loading">載入中…</div>
+  <div id="nowebgl" class="loading hidden">這個瀏覽器不支援 WebGL，請改用新版 Chrome、Edge 或 Safari。</div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+art/raw/
+art/gen_log.txt
+.claude/
+node_modules/
+*.log
